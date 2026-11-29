@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added (AB#9563)
+- **communication operator chart: value `operator.assetRepositoryServiceUri`**, rendered as
+  `OPERATOR__ASSETREPOSITORYSERVICEURI` only when set. The operator projects it into every workload's values as
+  `assetRepositoryServiceUri`; the mesh adapter chart renders it as `OCTO_ADAPTER__ASSETREPOSITORYSERVICESURI` and its
+  `DeployPipeline@1` node then deploys through the CK method `System.Communication/Pipeline.Deploy-1` instead of the
+  REST call (per adapter; a per-adapter ValueOverride still wins). A value that is not an absolute http(s) URL without
+  user info, query or fragment fails the render. Needs a communication operator with AB#9563; older operators ignore
+  the variable. Not set on any cluster here; the cluster values follow with the release trains. Rides with the next
+  chart version (no version bump in this change).
+
 ### Added (AB#8452)
 - **communication operator chart 0.14.0: value `operator.llmGatewayUrl`**, rendered as `OPERATOR__LLMGATEWAYURL` only when
   set. The operator projects it into every workload's values as `llmGatewayUrl`, the cluster default of the central-key

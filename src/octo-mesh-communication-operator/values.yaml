@@ -155,6 +155,14 @@ operator:
   # AnthropicAiQuery@1 with keySource: Central fails closed. Anything but an absolute http(s) URL without user info, query or fragment fails the render.
   llmGatewayUrl: ""
 
+  # Base URI of the asset repository services the adapters reach (AB#9563), e.g.
+  # "https://octo-asset-repo-services.octo.svc.cluster.local:5001/". Projected into each workload's Helm values as
+  # `assetRepositoryServiceUri`, which the mesh adapter renders as OCTO_ADAPTER__ASSETREPOSITORYSERVICESURI; its
+  # DeployPipeline@1 node then deploys through the CK method Pipeline.Deploy-1 instead of the REST call. A per-adapter
+  # ValueOverride (Path assetRepositoryServiceUri) still wins. Empty (default) renders nothing: the REST call stays.
+  # Anything but an absolute http(s) URL without user info, query or fragment fails the render.
+  assetRepositoryServiceUri: ""
+
   # Public URI of the identity service issuing the access tokens that secured
   # trigger nodes accept. Projected into each workload's Helm values as
   # `authUri`. Use the public issuer address, not a cluster-internal service
