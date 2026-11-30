@@ -642,6 +642,21 @@ endpoint/dataset/environment are non-secret plain values.
       name: {{ printf "%s-backend" (include "octo-mesh.fullname" .global) }}
       key: dash0WebAuthToken
 {{- end }}
+{{- /*
+AB#10170: Azure DevOps project URL for the Decisions page (AB#10169). The entrypoint
+templates ADO_BASE_URL into config.json key `adoBaseUrl`; Studio links `AB#<id>`
+request references to <adoBaseUrl>/_workitems/edit/<id>. Plain value, not a secret.
+Empty (default) renders nothing, and the references stay plain text. A value that is
+not an absolute https:// URL without user info, query or fragment fails the render
+(Studio would ignore it silently).
+*/}}
+{{- with (.global.Values.services.studio.adoBaseUrl | default "" | toString | trim) }}
+{{- if not (regexMatch "^https://[^/\\s?#@]+(/[^\\s?#]*)?$" .) }}
+{{- fail (printf "services.studio.adoBaseUrl must be an absolute https:// URL without user info, query or fragment, got %q" .) }}
+{{- end }}
+- name: ADO_BASE_URL
+  value: {{ . | quote }}
+{{- end }}
 {{- else if eq .name "aiServices" -}}
 {{- $name := "OCTO_AISERVICES" }}
 {{ include "octo-mesh.system-env" . }}
