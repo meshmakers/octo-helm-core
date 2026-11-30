@@ -462,6 +462,7 @@ Any other value fails the render - a typo must not silently fall back to LogOnly
 - name: OCTO_OPERATORHUBAUTHORIZATION__MODE
   value: {{ $operatorHubMode | quote }}
 {{ include "octo-mesh.adapter-pool-hub-mode-env" (dict "mode" $hubAuthz.adapterPoolMode) }}
+{{ include "octo-mesh.operator-hub-identity-env" (dict "cfg" .global.Values.services.communication.operatorHubIdentity) }}
 {{- /*
 AB#5114 (SECRET phase 3): the impersonation switch may clear the stored secret of eligible
 standalone service accounts only when this is explicitly enabled; the controller refuses
@@ -754,7 +755,7 @@ gate on its permissive default. Legal paths: services.communication.hubAuthoriza
 services.communication.hubAuthorization.adapterPoolMode and services.assetRepository.enforceMutationScope.
 Called with (dict "node" .Values "path" ""); renders nothing.
 */ -}}
-{{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" }}
+{{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" "services.communication.operatorHubIdentity" }}
 {{- $path := .path }}
 {{- if kindIs "map" .node }}
 {{- range $k, $v := .node }}
@@ -763,8 +764,10 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop" $norm) (not (has $full $legal)) }}
-{{- if regexMatch "mutations?scop" $norm }}
+{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm) (not (has $full $legal)) }}
+{{- if regexMatch "operatorhubident" $norm }}
+{{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
+{{- else if regexMatch "mutations?scop" $norm }}
 {{- fail (printf "%s is not a known value: the GraphQL mutation scope gate is set only by services.assetRepository.enforceMutationScope (true or false)" $full) }}
 {{- else }}
 {{- fail (printf "%s is not a known value: the adapter pool hub mode is set only by services.communication.hubAuthorization.adapterPoolMode (LogOnly or Enforce)" $full) }}
@@ -886,6 +889,108 @@ render instead of silently becoming the default.
 {{- end }}
 - name: {{ .env }}
   value: {{ $mode | quote }}
+{{- end }}
+
+{{- define "octo-mesh.operator-hub-identity-env" -}}
+{{- /*
+AB#10133: the operator identities of the communication controller's /operatorHub (section OperatorHubIdentity,
+OperatorHubIdentityOptions): the mode (LogOnly | Enforce, default LogOnly = the controller's code default), the
+client ids of the central operator and the edge operator clients with the (tenant, deployment site) pairs each
+may register. Rendered as OCTO_OPERATORHUBIDENTITY__MODE, __CENTRALCLIENTIDS__<i> and
+__EDGEOPERATORS__<i>__CLIENTID / __SITES__<j>__TENANTID / __SITES__<j>__DEPLOYMENTSITERTID (the controller strips the
+OCTO_ prefix). Client ids are not secrets. Fails the render on: an unknown key, a mode other than LogOnly or Enforce,
+an entry that is not a non-empty string or has the wrong shape, a duplicate client id, a client listed as both
+central and edge (the controller counts it as neither), and mode Enforce without a central client id (it would lock
+out the central operator). Validated once per render, independent of deploy, from deployment.yaml.
+*/ -}}
+{{- $cfg := .cfg }}
+{{- if kindIs "invalid" $cfg }}
+{{- $cfg = dict }}
+{{- end }}
+{{- if not (kindIs "map" $cfg) }}
+{{- fail (printf "services.communication.operatorHubIdentity must be a map, got '%v'" $cfg) }}
+{{- end }}
+{{- range $k, $_ := $cfg }}
+{{- if not (has $k (list "mode" "centralClientIds" "edgeOperators")) }}
+{{- fail (printf "services.communication.operatorHubIdentity.%s is not a known value: known are mode, centralClientIds and edgeOperators" $k) }}
+{{- end }}
+{{- end }}
+{{- $mode := $cfg.mode | default "LogOnly" }}
+{{- $central := $cfg.centralClientIds }}
+{{- if kindIs "invalid" $central }}
+{{- $central = list }}
+{{- end }}
+{{- if not (kindIs "slice" $central) }}
+{{- fail (printf "services.communication.operatorHubIdentity.centralClientIds must be a list of client ids, got '%v'" $central) }}
+{{- end }}
+{{- $edge := $cfg.edgeOperators }}
+{{- if kindIs "invalid" $edge }}
+{{- $edge = list }}
+{{- end }}
+{{- if not (kindIs "slice" $edge) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators must be a list of edge operator clients, got '%v'" $edge) }}
+{{- end }}
+{{ include "octo-mesh.tenant-authorization-mode-env" (dict "key" "services.communication.operatorHubIdentity.mode" "mode" $cfg.mode "env" "OCTO_OPERATORHUBIDENTITY__MODE" "allowed" (list "LogOnly" "Enforce")) }}
+{{- if and (eq $mode "Enforce") (eq (len $central) 0) }}
+{{- fail "services.communication.operatorHubIdentity.mode Enforce needs at least one entry in centralClientIds: without it the central operator is refused" }}
+{{- end }}
+{{- $seen := dict }}
+{{- range $i, $id := $central }}
+{{- if or (not (kindIs "string" $id)) (eq (trim $id) "") }}
+{{- fail (printf "services.communication.operatorHubIdentity.centralClientIds[%d] must be a non-empty client id string, got '%v'" $i $id) }}
+{{- end }}
+{{- /* the controller trims configured ids before comparing: so do the duplicate checks */ -}}
+{{- if hasKey $seen (trim $id) }}
+{{- fail (printf "services.communication.operatorHubIdentity.centralClientIds[%d]: client id '%s' is listed twice" $i $id) }}
+{{- end }}
+{{- $_ := set $seen (trim $id) "a central" }}
+{{ printf "- name: OCTO_OPERATORHUBIDENTITY__CENTRALCLIENTIDS__%d" $i }}
+  value: {{ $id | quote }}
+{{- end }}
+{{- range $i, $op := $edge }}
+{{- if not (kindIs "map" $op) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d] must be a map with clientId and sites, got '%v'" $i $op) }}
+{{- end }}
+{{- range $k, $_ := $op }}
+{{- if not (has $k (list "clientId" "sites")) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].%s is not a known value: known are clientId and sites" $i $k) }}
+{{- end }}
+{{- end }}
+{{- $cid := $op.clientId }}
+{{- if or (not (kindIs "string" $cid)) (eq (trim $cid) "") }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].clientId must be a non-empty client id string, got '%v'" $i $cid) }}
+{{- end }}
+{{- if hasKey $seen (trim $cid) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d]: client id '%s' is already listed as %s operator" $i $cid (get $seen (trim $cid))) }}
+{{- end }}
+{{- $_ := set $seen (trim $cid) "an edge" }}
+{{- $sites := $op.sites }}
+{{- if or (not (kindIs "slice" $sites)) (eq (len $sites) 0) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].sites must be a non-empty list of tenantId and deploymentSiteRtId pairs, got '%v'" $i $sites) }}
+{{- end }}
+{{ printf "- name: OCTO_OPERATORHUBIDENTITY__EDGEOPERATORS__%d__CLIENTID" $i }}
+  value: {{ $cid | quote }}
+{{- range $j, $site := $sites }}
+{{- if not (kindIs "map" $site) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].sites[%d] must be a map with tenantId and deploymentSiteRtId, got '%v'" $i $j $site) }}
+{{- end }}
+{{- range $k, $_ := $site }}
+{{- if not (has $k (list "tenantId" "deploymentSiteRtId")) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].sites[%d].%s is not a known value: known are tenantId and deploymentSiteRtId" $i $j $k) }}
+{{- end }}
+{{- end }}
+{{- range $f := list "tenantId" "deploymentSiteRtId" }}
+{{- $v := get $site $f }}
+{{- if or (not (kindIs "string" $v)) (eq (trim $v) "") }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].sites[%d].%s must be a non-empty string, got '%v'" $i $j $f $v) }}
+{{- end }}
+{{- end }}
+{{ printf "- name: OCTO_OPERATORHUBIDENTITY__EDGEOPERATORS__%d__SITES__%d__TENANTID" $i $j }}
+  value: {{ $site.tenantId | quote }}
+{{ printf "- name: OCTO_OPERATORHUBIDENTITY__EDGEOPERATORS__%d__SITES__%d__DEPLOYMENTSITERTID" $i $j }}
+  value: {{ $site.deploymentSiteRtId | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{- define "octo-mesh.or-list" -}}

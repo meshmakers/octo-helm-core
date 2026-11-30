@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added (AB#10133)
+- **octo-mesh: value `services.communication.operatorHubIdentity`** (`mode` LogOnly | Enforce, `centralClientIds`,
+  `edgeOperators[].clientId` with `sites[].tenantId` / `deploymentSiteRtId`), rendered as
+  `OCTO_OPERATORHUBIDENTITY__MODE`, `__CENTRALCLIENTIDS__<i>` and `__EDGEOPERATORS__<i>__...` on the communication controller
+  only. Only the operators' own identities (client-credentials token of the system tenant, client id listed) may use
+  `/operatorHub`; an edge operator may register only its listed (tenant, site) pairs. Default `LogOnly`, no list. A mode other than
+  LogOnly or Enforce, an unknown key, a wrong shape, an empty or duplicate client id, a client listed as central and edge, and
+  `Enforce` without a central client id fail the render, also with `services.communication.deploy: false`. Needs a controller with
+  AB#10133; older controllers ignore the variables. The cluster values follow in `octo-mesh-deployment`.
+
 ### Added (AB#8452)
 - **communication operator chart 0.14.0: value `operator.llmGatewayUrl`**, rendered as `OPERATOR__LLMGATEWAYURL` only when
   set. The operator projects it into every workload's values as `llmGatewayUrl`, the cluster default of the central-key
