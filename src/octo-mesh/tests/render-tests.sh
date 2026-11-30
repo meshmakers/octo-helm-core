@@ -6,7 +6,8 @@
 # REST deprecation wave dates (AB#8415), identity password methods switch (AB#8603), tenant-database prefix (AB#8797),
 # identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319),
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
-# runtime query time limit (AB#8897), operator LLM gateway default (AB#8452).
+# runtime query time limit (AB#8897), operator LLM gateway default (AB#8452),
+# studio Azure DevOps base URL (AB#10170).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -718,5 +719,43 @@ renders_fail "section under hubAuthorization fails"            "is not a known v
 renders_fail "section at the root fails"                       "operatorHubIdentity is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity" render --set operatorHubIdentity.mode=Enforce
 renders_fail "section on another service fails"                "services.assetRepository.operatorHubIdentity is not a known value" render --set services.assetRepository.operatorHubIdentity.mode=Enforce
 rm -f "$OHV"
+
+# AB#10170: services.studio.adoBaseUrl -> ADO_BASE_URL on the studio only, omitted when empty, https URL only
+ST=(--set services.studio.deploy=true --set services.studio.publicUri=https://studio.example.test)
+OUT="$(render "${ST[@]}")"
+check "default renders no ADO_BASE_URL"                       bash -c '! grep -q "ADO_BASE_URL" <<<"$0"' "$OUT"
+check "studio block is active (APP_URI rendered)"             grep -q 'name: APP_URI' <<<"$OUT"
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=  ')"
+check "blank adoBaseUrl renders no ADO_BASE_URL"              bash -c '! grep -q "ADO_BASE_URL" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh)"
+check "adoBaseUrl is rendered with its value"                 test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com/meshmakers/OctoMesh"'
+check "ADO_BASE_URL is rendered exactly once"                 test "$(grep -c 'name: ADO_BASE_URL$' <<<"$OUT")" = 1
+check "ADO_BASE_URL sits in the refinery-studio Deployment"   test "$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /name: ADO_BASE_URL$/{print k" "n}' <<<"$OUT" | grep -c '^Deployment .*refinery-studio')" = 1
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl= https://dev.azure.com/meshmakers/OctoMesh ')"
+check "adoBaseUrl is trimmed"                                 test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com/meshmakers/OctoMesh"'
+OUT="$(render --set services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh)"
+check "studio deploy false renders no ADO_BASE_URL"           bash -c '! grep -q "ADO_BASE_URL" <<<"$0"' "$OUT"
+renders_fail "http adoBaseUrl fails the render"               "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set services.studio.adoBaseUrl=http://dev.azure.com/meshmakers/OctoMesh
+renders_fail "javascript adoBaseUrl fails the render"         "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=javascript:alert(1)'
+renders_fail "adoBaseUrl with user info fails the render"     "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=https://u@dev.azure.com/x'
+renders_fail "adoBaseUrl with query fails the render"         "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=https://dev.azure.com/x?y=1'
+renders_fail "adoBaseUrl with fragment fails the render"      "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/x#y'
+renders_fail "adoBaseUrl with a stray quote fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh"'
+renders_fail "adoBaseUrl with a JSON key injection fails"     "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://x"\,"platformUri":"https://other'
+renders_fail "adoBaseUrl with a backslash fails the render"   "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/x\\y'
+renders_fail "adoBaseUrl with an inner blank fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/a b'
+renders_fail "adoBaseUrl with an empty host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://:443'
+renders_fail "adoBaseUrl with a percent host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://%'
+renders_fail "adoBaseUrl with a dot host fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://.'
+renders_fail "upper-case scheme fails the render"             "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=HTTPS://dev.azure.com/x'
+renders_fail "adoBaseUrl with a Kubernetes VAR reference fails" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/$(PLATFORM_URI)'
+renders_fail "adoBaseUrl with port 0 fails the render"        "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com:0/x'
+renders_fail "adoBaseUrl with port 65536 fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com:65536/x'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:65535/x')"
+check "adoBaseUrl with port 65535 renders"                 grep -q 'value: "https://ado.example.test:65535/x"' <<<"$OUT"
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:8443/org/Project%20One/')"
+check "adoBaseUrl with port, encoded path and trailing slash renders" test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://ado.example.test:8443/org/Project%20One/"'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com')"
+check "adoBaseUrl without a path renders"                  test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com"'
 
 exit $fail

@@ -1007,6 +1007,12 @@ services:
       dataset: ""
       # deployment.environment.name resource attribute (e.g. test-2)
       environment: ""
+    # Azure DevOps project URL, e.g. https://dev.azure.com/meshmakers/OctoMesh (AB#10170).
+    # Rendered as ADO_BASE_URL (Studio config key `adoBaseUrl`): the Decisions page links
+    # `AB#<id>` request references to <adoBaseUrl>/_workitems/edit/<id>. Empty = no variable,
+    # the references stay plain text. Anything but https://<host>[:port][/path] (no user info,
+    # query, fragment, quote, backslash, blank, $ ( ) or port outside 1-65535) fails the render.
+    adoBaseUrl: ""
     # set false to prevent deployment
     deploy: false
     # when set, the service will be deployed with the given full name

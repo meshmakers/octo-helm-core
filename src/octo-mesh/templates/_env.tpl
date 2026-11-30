@@ -642,6 +642,24 @@ endpoint/dataset/environment are non-secret plain values.
       name: {{ printf "%s-backend" (include "octo-mesh.fullname" .global) }}
       key: dash0WebAuthToken
 {{- end }}
+{{- /*
+AB#10170: Azure DevOps project URL for the Decisions page (AB#10169). The entrypoint
+templates ADO_BASE_URL into config.json key `adoBaseUrl`; Studio links `AB#<id>`
+request references to <adoBaseUrl>/_workitems/edit/<id>. Plain value, not a secret.
+Empty (default) renders nothing, and the references stay plain text. Anything but
+https://<host>[:port][/path] fails the render: the host is DNS labels, the port 1-65535,
+the path RFC 3986 path characters without $ ( ) (Kubernetes would expand $(VAR) in the
+env value), so no user info, query, fragment, quote, backslash, blank or control character. The entrypoint pastes the value raw into a JSON string (envsubst),
+so a quote would break or extend config.json; a value Studio's URL check rejects would
+be ignored silently.
+*/}}
+{{- with (.global.Values.services.studio.adoBaseUrl | default "" | toString | trim) }}
+{{- if not (regexMatch "^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?(/[A-Za-z0-9._~%!&'*+,;=:@/-]*)?$" .) }}
+{{- fail (printf "services.studio.adoBaseUrl must be an absolute https:// URL (https://<host>[:port][/path]) without user info, query, fragment, quotes or blanks, got %q" .) }}
+{{- end }}
+- name: ADO_BASE_URL
+  value: {{ . | quote }}
+{{- end }}
 {{- else if eq .name "aiServices" -}}
 {{- $name := "OCTO_AISERVICES" }}
 {{ include "octo-mesh.system-env" . }}

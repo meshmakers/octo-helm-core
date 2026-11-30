@@ -344,6 +344,23 @@ default (120000) applies. Any other key under `runtimeQuery` (for example MongoD
 render instead of being ignored, and so does a `runtimeQuery` that is not a map (`false`, `0`, `""`, text). Raise it per cluster only for a measured
 reason (the query durations of that cluster).
 
+### Refinery Studio: Azure DevOps link base (AB#10170)
+
+The Decisions page of Refinery Studio links a decision request's `AB#<id>` reference to
+`<adoBaseUrl>/_workitems/edit/<id>` (Studio runtime config key `adoBaseUrl`, AB#10169).
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `services.studio.adoBaseUrl` | `""` | `ADO_BASE_URL` (studio only) |
+
+Set it to the Azure DevOps project URL, for example `https://dev.azure.com/meshmakers/OctoMesh`. Empty (or blank)
+renders no variable and the references stay plain text. The value is trimmed; anything but `https://<host>[:port][/path]`
+(host of DNS labels, port 1-65535, path of RFC 3986 path characters without `$`, `(` and `)`, so no user info, query,
+fragment, quote, backslash, blank or `$(VAR)` reference)
+fails the render: the Studio entrypoint pastes the value raw into a JSON string of `config.json`, and Studio ignores a
+value that is no valid https URL. It is a plain value, not a secret, and is rendered only when the studio is deployed
+(`services.studio.deploy: true`).
+
 ### Render octo-mesh chart template locally and display the output
 
 ```bash
