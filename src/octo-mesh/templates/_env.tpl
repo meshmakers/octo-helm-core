@@ -755,7 +755,7 @@ gate on its permissive default. Legal paths: services.communication.hubAuthoriza
 services.communication.hubAuthorization.adapterPoolMode and services.assetRepository.enforceMutationScope.
 Called with (dict "node" .Values "path" ""); renders nothing.
 */ -}}
-{{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" }}
+{{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" "services.communication.operatorHubIdentity" }}
 {{- $path := .path }}
 {{- if kindIs "map" .node }}
 {{- range $k, $v := .node }}
@@ -764,8 +764,10 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop" $norm) (not (has $full $legal)) }}
-{{- if regexMatch "mutations?scop" $norm }}
+{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm) (not (has $full $legal)) }}
+{{- if regexMatch "operatorhubident" $norm }}
+{{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
+{{- else if regexMatch "mutations?scop" $norm }}
 {{- fail (printf "%s is not a known value: the GraphQL mutation scope gate is set only by services.assetRepository.enforceMutationScope (true or false)" $full) }}
 {{- else }}
 {{- fail (printf "%s is not a known value: the adapter pool hub mode is set only by services.communication.hubAuthorization.adapterPoolMode (LogOnly or Enforce)" $full) }}
@@ -937,10 +939,11 @@ out the central operator). Validated once per render, independent of deploy, fro
 {{- if or (not (kindIs "string" $id)) (eq (trim $id) "") }}
 {{- fail (printf "services.communication.operatorHubIdentity.centralClientIds[%d] must be a non-empty client id string, got '%v'" $i $id) }}
 {{- end }}
-{{- if hasKey $seen $id }}
+{{- /* the controller trims configured ids before comparing: so do the duplicate checks */ -}}
+{{- if hasKey $seen (trim $id) }}
 {{- fail (printf "services.communication.operatorHubIdentity.centralClientIds[%d]: client id '%s' is listed twice" $i $id) }}
 {{- end }}
-{{- $_ := set $seen $id "a central" }}
+{{- $_ := set $seen (trim $id) "a central" }}
 {{ printf "- name: OCTO_OPERATORHUBIDENTITY__CENTRALCLIENTIDS__%d" $i }}
   value: {{ $id | quote }}
 {{- end }}
@@ -957,10 +960,10 @@ out the central operator). Validated once per render, independent of deploy, fro
 {{- if or (not (kindIs "string" $cid)) (eq (trim $cid) "") }}
 {{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].clientId must be a non-empty client id string, got '%v'" $i $cid) }}
 {{- end }}
-{{- if hasKey $seen $cid }}
-{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d]: client id '%s' is already listed as %s operator" $i $cid (get $seen $cid)) }}
+{{- if hasKey $seen (trim $cid) }}
+{{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d]: client id '%s' is already listed as %s operator" $i $cid (get $seen (trim $cid))) }}
 {{- end }}
-{{- $_ := set $seen $cid "an edge" }}
+{{- $_ := set $seen (trim $cid) "an edge" }}
 {{- $sites := $op.sites }}
 {{- if or (not (kindIs "slice" $sites)) (eq (len $sites) 0) }}
 {{- fail (printf "services.communication.operatorHubIdentity.edgeOperators[%d].sites must be a non-empty list of tenantId and deploymentSiteRtId pairs, got '%v'" $i $sites) }}
