@@ -660,6 +660,21 @@ be ignored silently.
 - name: ADO_BASE_URL
   value: {{ . | quote }}
 {{- end }}
+{{- /*
+AB#9576: Studio assistant (Cmd/Ctrl+J panel and the first-run onboarding of starter tenants).
+The entrypoint templates ASSISTANT_MODE into config.json key `assistantMode`. Only `off`
+(default, renders nothing, so existing manifests stay unchanged) and `agent` (the AI service's
+agent conversations) are accepted; `fake` (the in-memory agent for local development) and any
+other value fail the render, so a cluster never answers its users with a fake agent.
+*/}}
+{{- $assistantMode := (.global.Values.services.studio.assistantMode | default "off" | toString | trim) }}
+{{- if not (has $assistantMode (list "off" "agent")) }}
+{{- fail (printf "services.studio.assistantMode must be off or agent, got %q" $assistantMode) }}
+{{- end }}
+{{- if eq $assistantMode "agent" }}
+- name: ASSISTANT_MODE
+  value: "agent"
+{{- end }}
 {{- else if eq .name "aiServices" -}}
 {{- $name := "OCTO_AISERVICES" }}
 {{ include "octo-mesh.system-env" . }}
