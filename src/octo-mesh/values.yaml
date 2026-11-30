@@ -825,6 +825,19 @@ services:
       adapterMode: LogOnly
       operatorMode: LogOnly
       adapterPoolMode: LogOnly
+    # Operator identities of the controller's /operatorHub (AB#10133). A connection counts as an operator
+    # only with a client-credentials token of the SYSTEM tenant whose client_id is listed here; the central
+    # operator may register Cloud sites of any tenant, an edge operator only its listed (tenant, site) pairs.
+    # Rendered as OCTO_OPERATORHUBIDENTITY__*. Client ids are not secrets.
+    #   mode             - LogOnly (default): nothing is refused, every call an enforcing run would refuse is
+    #                      logged as a warning (the inventory); Enforce: refused. Roll back = LogOnly + CD run.
+    #   centralClientIds - client ids of the central operator (system tenant), at least one with Enforce.
+    #   edgeOperators    - [{clientId, sites: [{tenantId, deploymentSiteRtId}]}]; a client may not also be central.
+    # Any other key, a wrong shape, a duplicate or Enforce without a central client id fails the render.
+    operatorHubIdentity:
+      mode: LogOnly
+      centralClientIds: []
+      edgeOperators: []
     # Service-account impersonation switch (AB#5114, SECRET phase 3). false (default): the
     # controller answers `apply=true` on POST {tenantId}/v1/serviceAccount/switchToImpersonation
     # with 409, the dry run (apply=false) always works. true: the switch may clear the stored

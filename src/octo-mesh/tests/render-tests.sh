@@ -684,4 +684,27 @@ renders_fail "invalid value fails also with deploy false"      "got '-5'" render
 OUT="$(render --set services.assetRepository.deploy=false)"
 check "deploy false renders no runtime query variable"         bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$RQ"
 
+# 28. AB#10133: operator identities of /operatorHub (OCTO_OPERATORHUBIDENTITY__*), communication controller only
+OH=OCTO_OPERATORHUBIDENTITY__
+OHV="$(mktemp)"; printf 'services:\n  communication:\n    operatorHubIdentity:\n      mode: Enforce\n      centralClientIds: [central-a]\n      edgeOperators:\n        - clientId: edge-a\n          sites:\n            - tenantId: t1\n              deploymentSiteRtId: s1\n            - tenantId: t2\n              deploymentSiteRtId: s2\n' >"$OHV"
+OUT="$(render)"
+check "default renders mode LogOnly and no id"                 test "$(grep -A1 "name: ${OH}MODE" <<<"$(dep communication)" | grep -o 'value: "[A-Za-z]*"')" = 'value: "LogOnly"'
+check "default renders no client id variable"                  bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${OH}CENTRALCLIENTIDS"
+OUT="$(render -f "$OHV")"
+check "Enforce is rendered"                                    grep -A1 "name: ${OH}MODE" <<<"$OUT"
+check "central client id is rendered"                          grep -q "name: ${OH}CENTRALCLIENTIDS__0" <<<"$OUT"
+check "edge client id and both sites are rendered"             test "$(grep -c -E "name: ${OH}EDGEOPERATORS__0__(CLIENTID|SITES__[01]__(TENANTID|DEPLOYMENTSITERTID))" <<<"$OUT")" = 5
+check "rendered on the communication controller only"          test "$(grep -c "name: ${OH}MODE" <<<"$OUT")" = 1
+renders_fail "invalid mode fails the render"                   "services.communication.operatorHubIdentity.mode must be LogOnly or Enforce, got 'Bogus'" render --set services.communication.operatorHubIdentity.mode=Bogus
+renders_fail "Enforce without central client id fails"         "mode Enforce needs at least one entry in centralClientIds" render --set services.communication.operatorHubIdentity.mode=Enforce
+renders_fail "unknown key fails the render"                    "services.communication.operatorHubIdentity.centralClientId is not a known value" render --set services.communication.operatorHubIdentity.centralClientId=x
+renders_fail "unknown key fails with deploy false"             "operatorHubIdentity.edgeOperator is not a known value" render --set services.communication.operatorHubIdentity.edgeOperator=x --set services.communication.deploy=false
+renders_fail "empty central client id fails"                   "centralClientIds[0] must be a non-empty client id string" render --set 'services.communication.operatorHubIdentity.centralClientIds[0]='
+renders_fail "duplicate central client id fails"               "client id 'a' is listed twice" render --set 'services.communication.operatorHubIdentity.centralClientIds={a,a}'
+renders_fail "edge without sites fails"                        "edgeOperators[0].sites must be a non-empty list" render --set 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=e'
+renders_fail "client both central and edge fails"              "client id 'a' is already listed as a central operator" render --set 'services.communication.operatorHubIdentity.centralClientIds={a}' --set 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=a' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].tenantId=t' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].deploymentSiteRtId=s'
+renders_fail "site without rtId fails"                         "sites[0].deploymentSiteRtId must be a non-empty string" render --set 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=e' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].tenantId=t'
+renders_fail "operatorHubIdentity false fails"                 "services.communication.operatorHubIdentity must be a map, got 'false'" render --set services.communication.operatorHubIdentity=false
+rm -f "$OHV"
+
 exit $fail
