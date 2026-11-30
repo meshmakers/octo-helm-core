@@ -748,6 +748,11 @@ renders_fail "adoBaseUrl with an empty host fails the render" "services.studio.a
 renders_fail "adoBaseUrl with a percent host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://%'
 renders_fail "adoBaseUrl with a dot host fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://.'
 renders_fail "upper-case scheme fails the render"             "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=HTTPS://dev.azure.com/x'
+renders_fail "adoBaseUrl with a Kubernetes VAR reference fails" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/$(PLATFORM_URI)'
+renders_fail "adoBaseUrl with port 0 fails the render"        "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com:0/x'
+renders_fail "adoBaseUrl with port 65536 fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com:65536/x'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:65535/x')"
+check "adoBaseUrl with port 65535 renders"                 grep -q 'value: "https://ado.example.test:65535/x"' <<<"$OUT"
 OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:8443/org/Project%20One/')"
 check "adoBaseUrl with port, encoded path and trailing slash renders" test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://ado.example.test:8443/org/Project%20One/"'
 OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com')"

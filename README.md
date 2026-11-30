@@ -355,7 +355,8 @@ The Decisions page of Refinery Studio links a decision request's `AB#<id>` refer
 
 Set it to the Azure DevOps project URL, for example `https://dev.azure.com/meshmakers/OctoMesh`. Empty (or blank)
 renders no variable and the references stay plain text. The value is trimmed; anything but `https://<host>[:port][/path]`
-(host of DNS labels, path of RFC 3986 path characters, so no user info, query, fragment, quote, backslash or blank)
+(host of DNS labels, port 1-65535, path of RFC 3986 path characters without `$`, `(` and `)`, so no user info, query,
+fragment, quote, backslash, blank or `$(VAR)` reference)
 fails the render: the Studio entrypoint pastes the value raw into a JSON string of `config.json`, and Studio ignores a
 value that is no valid https URL. It is a plain value, not a secret, and is rendered only when the studio is deployed
 (`services.studio.deploy: true`).
