@@ -739,5 +739,18 @@ renders_fail "http adoBaseUrl fails the render"               "services.studio.a
 renders_fail "javascript adoBaseUrl fails the render"         "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=javascript:alert(1)'
 renders_fail "adoBaseUrl with user info fails the render"     "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=https://u@dev.azure.com/x'
 renders_fail "adoBaseUrl with query fails the render"         "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=https://dev.azure.com/x?y=1'
+renders_fail "adoBaseUrl with fragment fails the render"      "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/x#y'
+renders_fail "adoBaseUrl with a stray quote fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh"'
+renders_fail "adoBaseUrl with a JSON key injection fails"     "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://x"\,"platformUri":"https://other'
+renders_fail "adoBaseUrl with a backslash fails the render"   "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/x\\y'
+renders_fail "adoBaseUrl with an inner blank fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/a b'
+renders_fail "adoBaseUrl with an empty host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://:443'
+renders_fail "adoBaseUrl with a percent host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://%'
+renders_fail "adoBaseUrl with a dot host fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://.'
+renders_fail "upper-case scheme fails the render"             "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=HTTPS://dev.azure.com/x'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:8443/org/Project%20One/')"
+check "adoBaseUrl with port, encoded path and trailing slash renders" test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://ado.example.test:8443/org/Project%20One/"'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com')"
+check "adoBaseUrl without a path renders"                  test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com"'
 
 exit $fail

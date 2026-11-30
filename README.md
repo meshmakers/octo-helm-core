@@ -354,9 +354,11 @@ The Decisions page of Refinery Studio links a decision request's `AB#<id>` refer
 | `services.studio.adoBaseUrl` | `""` | `ADO_BASE_URL` (studio only) |
 
 Set it to the Azure DevOps project URL, for example `https://dev.azure.com/meshmakers/OctoMesh`. Empty (or blank)
-renders no variable and the references stay plain text. The value is trimmed; anything but an absolute `https://` URL
-without user info, query or fragment fails the render. It is a plain value, not a secret, and is rendered only when the
-studio is deployed (`services.studio.deploy: true`).
+renders no variable and the references stay plain text. The value is trimmed; anything but `https://<host>[:port][/path]`
+(host of DNS labels, path of RFC 3986 path characters, so no user info, query, fragment, quote, backslash or blank)
+fails the render: the Studio entrypoint pastes the value raw into a JSON string of `config.json`, and Studio ignores a
+value that is no valid https URL. It is a plain value, not a secret, and is rendered only when the studio is deployed
+(`services.studio.deploy: true`).
 
 ### Render octo-mesh chart template locally and display the output
 

@@ -1010,7 +1010,8 @@ services:
     # Azure DevOps project URL, e.g. https://dev.azure.com/meshmakers/OctoMesh (AB#10170).
     # Rendered as ADO_BASE_URL (Studio config key `adoBaseUrl`): the Decisions page links
     # `AB#<id>` request references to <adoBaseUrl>/_workitems/edit/<id>. Empty = no variable,
-    # the references stay plain text. Anything but an absolute https:// URL fails the render.
+    # the references stay plain text. Anything but https://<host>[:port][/path] (no user info,
+    # query, fragment, quote, backslash or blank) fails the render.
     adoBaseUrl: ""
     # set false to prevent deployment
     deploy: false

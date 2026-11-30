@@ -6,8 +6,9 @@
 - **octo-mesh: value `services.studio.adoBaseUrl`** (default empty), rendered as `ADO_BASE_URL` on the Refinery Studio
   only, which its entrypoint writes into the runtime config key `adoBaseUrl`: the Decisions page links `AB#<id>` request
   references to `<adoBaseUrl>/_workitems/edit/<id>` (AB#10169). Empty or blank renders nothing (references stay plain
-  text); the value is trimmed; a value that is not an absolute `https://` URL without user info, query or fragment fails
-  the render. Rendered only with `services.studio.deploy: true`. Needs a Studio with AB#10169; older Studios ignore the
+  text); the value is trimmed; anything but `https://<host>[:port][/path]` (DNS-label host, RFC 3986 path characters; no user
+  info, query, fragment, quote, backslash or blank) fails the render, so the value can never break or extend the Studio's
+  `config.json`. Rendered only with `services.studio.deploy: true`. Needs a Studio with AB#10169; older Studios ignore the
   variable. The test-2 value follows in `octo-mesh-deployment`.
 
 ### Added (AB#10133)
