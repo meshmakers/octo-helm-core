@@ -7,7 +7,7 @@
 # identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319),
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452),
-# studio Azure DevOps base URL (AB#10170).
+# studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -757,5 +757,25 @@ OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.ex
 check "adoBaseUrl with port, encoded path and trailing slash renders" test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://ado.example.test:8443/org/Project%20One/"'
 OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com')"
 check "adoBaseUrl without a path renders"                  test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com"'
+
+# AB#9576: services.studio.assistantMode -> ASSISTANT_MODE on the studio only; off (default) renders nothing, only agent renders
+OUT="$(render "${ST[@]}")"
+check "default assistantMode renders no ASSISTANT_MODE"        bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.assistantMode=off)"
+check "assistantMode off renders no ASSISTANT_MODE"            bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.assistantMode=false)"
+check "assistantMode false (YAML 1.1 reading of an unquoted off) renders nothing" bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.assistantMode=agent)"
+check "assistantMode agent renders ASSISTANT_MODE=agent"       test "$(grep -A1 'name: ASSISTANT_MODE$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "agent"'
+check "ASSISTANT_MODE is rendered exactly once"                test "$(grep -c 'name: ASSISTANT_MODE$' <<<"$OUT")" = 1
+check "ASSISTANT_MODE sits in the refinery-studio Deployment"  test "$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /name: ASSISTANT_MODE$/{print k" "n}' <<<"$OUT" | grep -c '^Deployment .*refinery-studio')" = 1
+OUT="$(render "${ST[@]}" --set-string 'services.studio.assistantMode= agent ')"
+check "assistantMode is trimmed"                               test "$(grep -A1 'name: ASSISTANT_MODE$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "agent"'
+OUT="$(render --set services.studio.assistantMode=agent)"
+check "studio deploy false renders no ASSISTANT_MODE"          bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+renders_fail "assistantMode fake fails the render"             "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=fake
+renders_fail "assistantMode with another value fails"          "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=on
+renders_fail "assistantMode in upper case fails"               "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=Agent
+renders_fail "assistantMode with a quote fails"                "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set-string 'services.studio.assistantMode=agent"'
 
 exit $fail

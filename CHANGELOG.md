@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added (AB#9576)
+- **octo-mesh: value `services.studio.assistantMode`** (`"off"` default | `agent`), rendered as `ASSISTANT_MODE=agent` on
+  the Refinery Studio only for `agent`; the Studio entrypoint writes it into the runtime config key `assistantMode` and
+  the assistant panel and starter onboarding talk to the AI service's agent conversations. `off` renders nothing, so
+  clusters that do not set it are unchanged. Any other value (also `fake`, the local in-memory agent) fails the render.
+  Rendered only with `services.studio.deploy: true`. Needs a Studio with AB#9576. The test-2 value follows in
+  `octo-mesh-deployment`.
+
 ### Added (AB#10170)
 - **octo-mesh: value `services.studio.adoBaseUrl`** (default empty), rendered as `ADO_BASE_URL` on the Refinery Studio
   only, which its entrypoint writes into the runtime config key `adoBaseUrl`: the Decisions page links `AB#<id>` request

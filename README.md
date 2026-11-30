@@ -361,6 +361,21 @@ fails the render: the Studio entrypoint pastes the value raw into a JSON string 
 value that is no valid https URL. It is a plain value, not a secret, and is rendered only when the studio is deployed
 (`services.studio.deploy: true`).
 
+### Refinery Studio: assistant mode (AB#9576)
+
+Switches the Studio assistant (the Cmd/Ctrl+J panel and the first-run onboarding of starter tenants) per cluster
+(Studio runtime config key `assistantMode`).
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `services.studio.assistantMode` | `"off"` | `ASSISTANT_MODE` (studio only, rendered for `agent` only) |
+
+`agent` renders `ASSISTANT_MODE=agent`: the assistant talks to the agent conversations of the cluster's AI service
+(`services.aiServices`, which must run the agent runner). `off` (also empty, or an unquoted `off` that YAML reads as
+`false`) renders nothing, so the Studio entrypoint keeps its default `off` and manifests of clusters that do not set the
+value stay unchanged. Any other value fails the render, also `fake`: the in-memory agent is for local development only.
+The value is trimmed and rendered only when the studio is deployed (`services.studio.deploy: true`).
+
 ### Render octo-mesh chart template locally and display the output
 
 ```bash
