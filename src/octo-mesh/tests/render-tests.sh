@@ -780,11 +780,13 @@ renders_fail "assistantMode in upper case fails"               "services.studio.
 renders_fail "assistantMode with a quote fails"                "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set-string 'services.studio.assistantMode=agent"'
 
 # AB#10273: services.platformServices.publicUri -> {{service.platformServices}} on the communication controller only
-OUT="$(render --set services.platformServices.publicUri=https://platform.example.test)"
-check "platformServices publicUri renders SERVICEURLS__PLATFORMSERVICES" test "$(grep -A1 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://platform.example.test"'
+OUT="$(render --set services.platformServices.publicUri=https://platform-set.example.test)"
+check "platformServices publicUri renders SERVICEURLS__PLATFORMSERVICES from --set" test "$(grep -A1 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://platform-set.example.test"'
 check "SERVICEURLS__PLATFORMSERVICES is rendered exactly once"        test "$(grep -c 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT")" = 1
+check "SERVICEURLS__PLATFORMSERVICES sits in the communication-controller Deployment" test "$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$/{print k" "n}' <<<"$OUT" | grep -c '^Deployment .*communication')" = 1
 OUT="$(render --set services.platformServices.deploy=false --set services.platformServices.publicUri=)"
-check "platformServices without publicUri (deploy false) renders no SERVICEURLS__PLATFORMSERVICES" bash -c '! grep -q "SERVICEURLS__PLATFORMSERVICES" <<<"$0"' "$OUT"
+check "platformServices with an empty publicUri renders no SERVICEURLS__PLATFORMSERVICES" bash -c '! grep -q "SERVICEURLS__PLATFORMSERVICES" <<<"$0"' "$OUT"
+renders_fail "platformServices deploy true with an empty publicUri fails" "services.platformServices.publicUri does not exist" render --set services.platformServices.deploy=true --set services.platformServices.publicUri=
 
 # AB#10273: octo-mesh-demo-app DEFAULT_TENANT: defaultTenant, else the operator-injected tenantId, else empty
 DEMO="$CHART/../octo-mesh-demo-app"
@@ -792,5 +794,13 @@ demo_env() { helm template t "$DEMO" "$@" | grep -A1 'name: DEFAULT_TENANT$' | g
 check "demo app without tenant renders DEFAULT_TENANT empty"          test "$(demo_env)" = 'value: ""'
 check "demo app takes the operator's tenantId"                        test "$(demo_env --set tenantId=starter-1)" = 'value: "starter-1"'
 check "demo app defaultTenant wins over tenantId"                     test "$(demo_env --set tenantId=starter-1 --set defaultTenant=other)" = 'value: "other"'
+check "demo app empty defaultTenant falls back to tenantId"           test "$(demo_env --set tenantId=starter-1 --set-string defaultTenant=)" = 'value: "starter-1"'
+check "demo app useWorkloadTenant=false ignores tenantId"             test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=false)" = 'value: ""'
+check "demo app useWorkloadTenant=false keeps defaultTenant"          test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=false --set defaultTenant=other)" = 'value: "other"'
+check "demo app trims and lower-cases the tenant"                     test "$(demo_env --set-string 'tenantId= Starter-1 ')" = 'value: "starter-1"'
+renders_fail "demo app tenantId with a quote fails"                   "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=x"\,"platformUri":"https://evil'
+renders_fail "demo app defaultTenant with a quote fails"              "must be a tenant id" helm template t "$DEMO" --set-string 'defaultTenant=a"b'
+renders_fail "demo app tenantId with a placeholder fails"             "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=${X}'
+renders_fail "demo app tenantId with a slash fails"                   "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=a/b'
 
 exit $fail

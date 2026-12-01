@@ -6,7 +6,12 @@
 - **octo-mesh-demo-app: value `defaultTenant`** (default empty), rendered as `DEFAULT_TENANT`; empty falls back to the
   `tenantId` the communication operator injects for the workload. The app then opens that tenant's Runtime Browser and
   shows only it in the menu (octo-frontend-libraries AB#10273). With neither value it renders an empty `DEFAULT_TENANT`
-  and the app stays the demo app.
+  and the app stays the demo app. A value that is not a tenant id (`^[a-z0-9][a-z0-9_-]*$` after trim and lower case)
+  fails the render, because the value is written into the app's `config.json`.
+- **Upgrade note (octo-mesh-demo-app):** the communication operator injects `tenantId` for every workload, so an
+  operator-deployed demo app switches to data-app mode (signs in to its own tenant, which needs that tenant's OIDC
+  client for the app) when its Application moves to this chart version. Set `useWorkloadTenant: false` in the
+  Application's values to keep demo mode.
 - **octo-mesh: `services.platformServices.publicUri` as the workload placeholder `{{service.platformServices}}`**
   (`OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES` on the communication controller, only when the URI is
   set). The data app System.Ai.Starter 1.3.0 seeds reads its `_configuration` endpoint through it, so the seed stays

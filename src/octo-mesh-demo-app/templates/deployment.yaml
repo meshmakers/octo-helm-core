@@ -56,9 +56,17 @@ spec:
             - name: APP_URI
               value: {{ .Values.publicUri | quote }}
             # AB#10273: the tenant the start route opens (its Runtime Browser). The operator injects the workload's
-            # tenantId as the lowest values layer; defaultTenant overrides it.
+            # tenantId as the lowest values layer; defaultTenant overrides it; useWorkloadTenant=false ignores tenantId.
+            # The value lands in config.json through envsubst, so anything but a tenant id fails the render.
+            {{- $tenant := .Values.defaultTenant | default "" | toString | trim | lower }}
+            {{- if and (not $tenant) .Values.useWorkloadTenant }}
+            {{- $tenant = .Values.tenantId | default "" | toString | trim | lower }}
+            {{- end }}
+            {{- if and $tenant (not (regexMatch "^[a-z0-9][a-z0-9_-]*$" $tenant)) }}
+            {{- fail "defaultTenant/tenantId must be a tenant id (^[a-z0-9][a-z0-9_-]*$)" }}
+            {{- end }}
             - name: DEFAULT_TENANT
-              value: {{ .Values.defaultTenant | default .Values.tenantId | default "" | quote }}
+              value: {{ $tenant | quote }}
           {{- with .Values.livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
