@@ -55,6 +55,10 @@ spec:
               value: {{ .Values.adminPanelUri | quote }}
             - name: APP_URI
               value: {{ .Values.publicUri | quote }}
+            # AB#10273: the tenant the start route opens (its Runtime Browser). The operator injects the workload's
+            # tenantId as the lowest values layer; defaultTenant overrides it.
+            - name: DEFAULT_TENANT
+              value: {{ .Values.defaultTenant | default .Values.tenantId | default "" | quote }}
           {{- with .Values.livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}

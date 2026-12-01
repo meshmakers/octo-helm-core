@@ -7,7 +7,8 @@
 # identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319),
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452),
-# studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576).
+# studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
+# platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -777,5 +778,19 @@ renders_fail "assistantMode fake fails the render"             "services.studio.
 renders_fail "assistantMode with another value fails"          "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=on
 renders_fail "assistantMode in upper case fails"               "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=Agent
 renders_fail "assistantMode with a quote fails"                "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set-string 'services.studio.assistantMode=agent"'
+
+# AB#10273: services.platformServices.publicUri -> {{service.platformServices}} on the communication controller only
+OUT="$(render --set services.platformServices.publicUri=https://platform.example.test)"
+check "platformServices publicUri renders SERVICEURLS__PLATFORMSERVICES" test "$(grep -A1 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://platform.example.test"'
+check "SERVICEURLS__PLATFORMSERVICES is rendered exactly once"        test "$(grep -c 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT")" = 1
+OUT="$(render --set services.platformServices.deploy=false --set services.platformServices.publicUri=)"
+check "platformServices without publicUri (deploy false) renders no SERVICEURLS__PLATFORMSERVICES" bash -c '! grep -q "SERVICEURLS__PLATFORMSERVICES" <<<"$0"' "$OUT"
+
+# AB#10273: octo-mesh-demo-app DEFAULT_TENANT: defaultTenant, else the operator-injected tenantId, else empty
+DEMO="$CHART/../octo-mesh-demo-app"
+demo_env() { helm template t "$DEMO" "$@" | grep -A1 'name: DEFAULT_TENANT$' | grep -o 'value: ".*"'; }
+check "demo app without tenant renders DEFAULT_TENANT empty"          test "$(demo_env)" = 'value: ""'
+check "demo app takes the operator's tenantId"                        test "$(demo_env --set tenantId=starter-1)" = 'value: "starter-1"'
+check "demo app defaultTenant wins over tenantId"                     test "$(demo_env --set tenantId=starter-1 --set defaultTenant=other)" = 'value: "other"'
 
 exit $fail
