@@ -59,7 +59,12 @@ spec:
             # tenantId as the lowest values layer; defaultTenant overrides it; useWorkloadTenant=false ignores tenantId.
             # The value lands in config.json through envsubst, so anything but a tenant id fails the render.
             {{- $tenant := .Values.defaultTenant | default "" | toString | trim | lower }}
-            {{- if and (not $tenant) .Values.useWorkloadTenant }}
+            {{- /* A ValueOverride arrives as a quoted string ("false"), so compare as text; null means the default. */}}
+            {{- $useWorkload := ternary "true" (.Values.useWorkloadTenant | toString | trim | lower) (kindIs "invalid" .Values.useWorkloadTenant) }}
+            {{- if not (has $useWorkload (list "true" "false")) }}
+            {{- fail "useWorkloadTenant must be true or false" }}
+            {{- end }}
+            {{- if and (not $tenant) (eq $useWorkload "true") }}
             {{- $tenant = .Values.tenantId | default "" | toString | trim | lower }}
             {{- end }}
             {{- if and $tenant (not (regexMatch "^[a-z0-9][a-z0-9_-]*$" $tenant)) }}

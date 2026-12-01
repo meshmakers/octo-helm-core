@@ -11,7 +11,8 @@
 - **Upgrade note (octo-mesh-demo-app):** the communication operator injects `tenantId` for every workload, so an
   operator-deployed demo app switches to data-app mode (signs in to its own tenant, which needs that tenant's OIDC
   client for the app) when its Application moves to this chart version. Set `useWorkloadTenant: false` in the
-  Application's values to keep demo mode.
+  Application's values (or a ValueOverride `useWorkloadTenant` = `false`) to keep demo mode; any value other than
+  true or false fails the render.
 - **octo-mesh: `services.platformServices.publicUri` as the workload placeholder `{{service.platformServices}}`**
   (`OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES` on the communication controller, only when the URI is
   set). The data app System.Ai.Starter 1.3.0 seeds reads its `_configuration` endpoint through it, so the seed stays

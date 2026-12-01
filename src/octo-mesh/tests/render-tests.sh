@@ -797,6 +797,10 @@ check "demo app defaultTenant wins over tenantId"                     test "$(de
 check "demo app empty defaultTenant falls back to tenantId"           test "$(demo_env --set tenantId=starter-1 --set-string defaultTenant=)" = 'value: "starter-1"'
 check "demo app useWorkloadTenant=false ignores tenantId"             test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=false)" = 'value: ""'
 check "demo app useWorkloadTenant=false keeps defaultTenant"          test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=false --set defaultTenant=other)" = 'value: "other"'
+check "demo app useWorkloadTenant as the string false ignores tenantId" test "$(demo_env --set tenantId=starter-1 --set-string useWorkloadTenant=false)" = 'value: ""'
+check "demo app useWorkloadTenant as the string True uses tenantId"   test "$(demo_env --set tenantId=starter-1 --set-string useWorkloadTenant=True)" = 'value: "starter-1"'
+check "demo app useWorkloadTenant null uses tenantId"                  test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=null)" = 'value: "starter-1"'
+renders_fail "demo app useWorkloadTenant other than true or false fails" "useWorkloadTenant must be true or false" helm template t "$DEMO" --set-string useWorkloadTenant=no
 check "demo app trims and lower-cases the tenant"                     test "$(demo_env --set-string 'tenantId= Starter-1 ')" = 'value: "starter-1"'
 renders_fail "demo app tenantId with a quote fails"                   "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=x"\,"platformUri":"https://evil'
 renders_fail "demo app defaultTenant with a quote fails"              "must be a tenant id" helm template t "$DEMO" --set-string 'defaultTenant=a"b'
