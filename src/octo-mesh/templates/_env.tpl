@@ -521,6 +521,11 @@ in lowercase regardless of env-var casing.
 - name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__STUDIO
   value: {{ .global.Values.services.studio.publicUri | quote }}
 {{- end }}
+{{- /* AB#10273: the workload placeholder service.platformServices, the _configuration discovery URI of a tenant data app. */}}
+{{- if .global.Values.services.platformServices.publicUri }}
+- name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES
+  value: {{ .global.Values.services.platformServices.publicUri | quote }}
+{{- end }}
 {{- else if eq .name "platformServices" -}}
 {{- $name := "OCTO_PLATFORMSERVICES" }}
 {{- /*
