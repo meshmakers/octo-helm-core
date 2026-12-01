@@ -99,58 +99,6 @@ stages:
               githubTokenVariable: HelmChartBuildGhToken
               condition: and(succeeded(), eq(variables.isRelease, true))
 
-          # ---- octo-mesh-demo-app ----
-          # AB#10273: the chart's appVersion is the image tag it pulls (image.tag stays empty). The image is built by
-          # octo-frontend-libraries-CI, not here, so a main build pins the newest succeeded main build of that
-          # pipeline (its build number is the image tag) instead of this pipeline's own number, which named an
-          # unrelated libraries image or none. A release (r* tag) keeps its own number: the release train tags both
-          # repositories with the same version. Other branches keep their own number too (never published).
-          - bash: bash devops-build/tests/resolve-demo-app-image-tag-tests.sh
-            displayName: 'demo-app image tag resolver tests'
-            workingDirectory: '$(System.DefaultWorkingDirectory)'
-          - bash: |
-              set -euo pipefail
-              answer="$(Agent.TempDirectory)/frontend-libraries-builds.json"
-              # The token goes to curl on stdin, never on its command line.
-              printf 'header = "Authorization: Bearer %s"\n' "$SYSTEM_ACCESSTOKEN" | curl -fsS --retry 3 -K - -o "$answer" \
-                "$(System.CollectionUri)$(System.TeamProject)/_apis/build/builds?definitions=$(FrontendLibrariesDefinitionId)&branchName=refs/heads/main&resultFilter=succeeded&statusFilter=completed&queryOrder=finishTimeDescending&%24top=1&api-version=7.1"
-              tag="$(bash devops-build/resolve-demo-app-image-tag.sh "$answer")"
-              echo "octo-mesh-demo-app pins the octo-frontend-libraries image $tag"
-              echo "##vso[task.setvariable variable=DemoAppImageTag]$tag"
-            displayName: 'resolve demo-app image tag (newest succeeded octo-frontend-libraries main build)'
-            condition: and(succeeded(), eq(variables.isMain, true))
-            workingDirectory: '$(System.DefaultWorkingDirectory)'
-            env:
-              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
-          - bash: echo "##vso[task.setvariable variable=DemoAppImageTag]$(Build.BuildNumber)"
-            displayName: 'demo-app image tag = this build number (not main)'
-            condition: and(succeeded(), ne(variables.isMain, true))
-          - task: HelmDeploy@0
-            displayName: 'helm package octo-mesh-demo-app'
-            inputs:
-              command: package
-              chartPath: '$(System.DefaultWorkingDirectory)/src/octo-mesh-demo-app'
-              chartVersion: '$(ChartVersion)'
-              destination: '$(Build.artifactstagingdirectory)'
-              arguments: '--app-version $(DemoAppImageTag)'
-          - template: ci-templates/publish-helm-chart.yml@helmChartBuild
-            parameters:
-              channel: dev
-              chartName: octo-mesh-demo-app
-              chartVersion: $(ChartVersion)
-              chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-demo-app-$(ChartVersion).tgz
-              githubTokenVariable: HelmChartBuildGhToken
-              condition: and(succeeded(), eq(variables.isMain, true))
-          - template: ci-templates/publish-helm-chart.yml@helmChartBuild
-            parameters:
-              channel: release
-              chartCategory: platform
-              chartName: octo-mesh-demo-app
-              chartVersion: $(ChartVersion)
-              chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-demo-app-$(ChartVersion).tgz
-              githubTokenVariable: HelmChartBuildGhToken
-              condition: and(succeeded(), eq(variables.isRelease, true))
-
           # ---- octo-mesh-crds ----
           - task: HelmDeploy@0
             displayName: 'helm package octo-mesh-crds'
@@ -258,3 +206,57 @@ stages:
             condition: and(succeeded(), or(eq(variables.isMain, true), eq(variables.isRelease, true), eq(variables.isTest, true)))
             inputs:
               ArtifactName: local
+          # ---- octo-mesh-demo-app ----
+          # AB#10273: the demo-app chart comes last in the job. Its image tag needs an outside lookup (the
+          # libraries build API); when that fails, only this chart is missing, never the other charts or the
+          # versioninfo artifact the deploy pipelines read.
+          # AB#10273: the chart's appVersion is the image tag it pulls (image.tag stays empty). The image is built by
+          # octo-frontend-libraries-CI, not here, so a main build pins the newest succeeded main build of that
+          # pipeline (its build number is the image tag) instead of this pipeline's own number, which named an
+          # unrelated libraries image or none. A release (r* tag) keeps its own number: the release train tags both
+          # repositories with the same version. Other branches keep their own number too (never published).
+          - bash: bash devops-build/tests/resolve-demo-app-image-tag-tests.sh
+            displayName: 'demo-app image tag resolver tests'
+            workingDirectory: '$(System.DefaultWorkingDirectory)'
+          - bash: |
+              set -euo pipefail
+              answer="$(Agent.TempDirectory)/frontend-libraries-builds.json"
+              # The token goes to curl on stdin, never on its command line.
+              printf 'header = "Authorization: Bearer %s"\n' "$SYSTEM_ACCESSTOKEN" | curl -fsS --retry 3 -K - -o "$answer" \
+                "$(System.CollectionUri)$(System.TeamProject)/_apis/build/builds?definitions=$(FrontendLibrariesDefinitionId)&branchName=refs/heads/main&resultFilter=succeeded&statusFilter=completed&queryOrder=finishTimeDescending&%24top=1&api-version=7.1"
+              tag="$(bash devops-build/resolve-demo-app-image-tag.sh "$answer")"
+              echo "octo-mesh-demo-app pins the octo-frontend-libraries image $tag"
+              echo "##vso[task.setvariable variable=DemoAppImageTag]$tag"
+            displayName: 'resolve demo-app image tag (newest succeeded octo-frontend-libraries main build)'
+            condition: and(succeeded(), eq(variables.isMain, true))
+            workingDirectory: '$(System.DefaultWorkingDirectory)'
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          - bash: echo "##vso[task.setvariable variable=DemoAppImageTag]$(Build.BuildNumber)"
+            displayName: 'demo-app image tag = this build number (not main)'
+            condition: and(succeeded(), ne(variables.isMain, true))
+          - task: HelmDeploy@0
+            displayName: 'helm package octo-mesh-demo-app'
+            inputs:
+              command: package
+              chartPath: '$(System.DefaultWorkingDirectory)/src/octo-mesh-demo-app'
+              chartVersion: '$(ChartVersion)'
+              destination: '$(Build.artifactstagingdirectory)'
+              arguments: '--app-version $(DemoAppImageTag)'
+          - template: ci-templates/publish-helm-chart.yml@helmChartBuild
+            parameters:
+              channel: dev
+              chartName: octo-mesh-demo-app
+              chartVersion: $(ChartVersion)
+              chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-demo-app-$(ChartVersion).tgz
+              githubTokenVariable: HelmChartBuildGhToken
+              condition: and(succeeded(), eq(variables.isMain, true))
+          - template: ci-templates/publish-helm-chart.yml@helmChartBuild
+            parameters:
+              channel: release
+              chartCategory: platform
+              chartName: octo-mesh-demo-app
+              chartVersion: $(ChartVersion)
+              chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-demo-app-$(ChartVersion).tgz
+              githubTokenVariable: HelmChartBuildGhToken
+              condition: and(succeeded(), eq(variables.isRelease, true))
