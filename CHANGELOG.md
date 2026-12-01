@@ -12,6 +12,58 @@
   the variable. Not set on any cluster here; the cluster values follow with the release trains. Rides with the next
   chart version (no version bump in this change).
 
+### Fixed (AB#10273)
+- **octo-mesh-demo-app dev charts pin the matching libraries image.** The chart's `appVersion` is the image tag it pulls
+  (`image.tag` stays empty). A main build packaged it with this repository's own build number, which names an unrelated
+  octo-frontend-libraries image (or none). A main build now pins the newest succeeded main build of
+  `octo-frontend-libraries-CI` (its build number is the image tag), resolved by `devops-build/resolve-demo-app-image-tag.sh`
+  (tests in `devops-build/tests/`, run by the CI). Release builds keep their own number (the release train tags both
+  repositories with the same version); other branches too. No image key in any values: the tag stays the chart's.
+
+### Added (AB#10273)
+- **octo-mesh-demo-app: value `defaultTenant`** (default empty), rendered as `DEFAULT_TENANT`; empty falls back to the
+  `tenantId` the communication operator injects for the workload. The app then opens that tenant's Runtime Browser and
+  shows only it in the menu (octo-frontend-libraries AB#10273). With neither value it renders an empty `DEFAULT_TENANT`
+  and the app stays the demo app. A value that is not a tenant id (`^[a-z0-9][a-z0-9_-]*$` after trim and lower case)
+  fails the render, because the value is written into the app's `config.json`.
+- **Upgrade note (octo-mesh-demo-app):** the communication operator injects `tenantId` for every workload, so an
+  operator-deployed demo app switches to data-app mode (signs in to its own tenant, which needs that tenant's OIDC
+  client for the app) when its Application moves to this chart version. Set `useWorkloadTenant: false` in the
+  Application's values (or a ValueOverride `useWorkloadTenant` = `false`) to keep demo mode; any value other than
+  true or false fails the render.
+- **octo-mesh: `services.platformServices.publicUri` as the workload placeholder `{{service.platformServices}}`**
+  (`OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES` on the communication controller, only when the URI is
+  set). The data app System.Ai.Starter 1.3.0 seeds reads its `_configuration` endpoint through it, so the seed stays
+  cluster-portable. Needs a controller with the `ServiceUrls` map (existing); clusters without the value fail such a
+  deploy with an unknown placeholder.
+
+### Added (AB#9576)
+- **octo-mesh: value `services.studio.assistantMode`** (`"off"` default | `agent`), rendered as `ASSISTANT_MODE=agent` on
+  the Refinery Studio only for `agent`; the Studio entrypoint writes it into the runtime config key `assistantMode` and
+  the assistant panel and starter onboarding talk to the AI service's agent conversations. `off` renders nothing, so
+  clusters that do not set it are unchanged. Any other value (also `fake`, the local in-memory agent) fails the render.
+  Rendered only with `services.studio.deploy: true`. Needs a Studio with AB#9576. The test-2 value follows in
+  `octo-mesh-deployment`.
+
+### Added (AB#10170)
+- **octo-mesh: value `services.studio.adoBaseUrl`** (default empty), rendered as `ADO_BASE_URL` on the Refinery Studio
+  only, which its entrypoint writes into the runtime config key `adoBaseUrl`: the Decisions page links `AB#<id>` request
+  references to `<adoBaseUrl>/_workitems/edit/<id>` (AB#10169). Empty or blank renders nothing (references stay plain
+  text); the value is trimmed; anything but `https://<host>[:port][/path]` (DNS-label host, port 1-65535, RFC 3986 path characters
+  without `$ ( )`; no user info, query, fragment, quote, backslash, blank or `$(VAR)` reference) fails the render, so the value can never break or extend the Studio's
+  `config.json`. Rendered only with `services.studio.deploy: true`. Needs a Studio with AB#10169; older Studios ignore the
+  variable. The test-2 value follows in `octo-mesh-deployment`.
+
+### Added (AB#10133)
+- **octo-mesh: value `services.communication.operatorHubIdentity`** (`mode` LogOnly | Enforce, `centralClientIds`,
+  `edgeOperators[].clientId` with `sites[].tenantId` / `deploymentSiteRtId`), rendered as
+  `OCTO_OPERATORHUBIDENTITY__MODE`, `__CENTRALCLIENTIDS__<i>` and `__EDGEOPERATORS__<i>__...` on the communication controller
+  only. Only the operators' own identities (client-credentials token of the system tenant, client id listed) may use
+  `/operatorHub`; an edge operator may register only its listed (tenant, site) pairs. Default `LogOnly`, no list. A mode other than
+  LogOnly or Enforce, an unknown key, a wrong shape, an empty or duplicate client id, a client listed as central and edge, and
+  `Enforce` without a central client id fail the render, also with `services.communication.deploy: false`. Needs a controller with
+  AB#10133; older controllers ignore the variables. The cluster values follow in `octo-mesh-deployment`.
+
 ### Added (AB#8452)
 - **communication operator chart 0.14.0: value `operator.llmGatewayUrl`**, rendered as `OPERATOR__LLMGATEWAYURL` only when
   set. The operator projects it into every workload's values as `llmGatewayUrl`, the cluster default of the central-key

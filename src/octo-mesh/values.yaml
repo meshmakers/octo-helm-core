@@ -825,6 +825,19 @@ services:
       adapterMode: LogOnly
       operatorMode: LogOnly
       adapterPoolMode: LogOnly
+    # Operator identities of the controller's /operatorHub (AB#10133). A connection counts as an operator
+    # only with a client-credentials token of the SYSTEM tenant whose client_id is listed here; the central
+    # operator may register Cloud sites of any tenant, an edge operator only its listed (tenant, site) pairs.
+    # Rendered as OCTO_OPERATORHUBIDENTITY__*. Client ids are not secrets.
+    #   mode             - LogOnly (default): nothing is refused, every call an enforcing run would refuse is
+    #                      logged as a warning (the inventory); Enforce: refused. Roll back = LogOnly + CD run.
+    #   centralClientIds - client ids of the central operator (system tenant), at least one with Enforce.
+    #   edgeOperators    - [{clientId, sites: [{tenantId, deploymentSiteRtId}]}]; a client may not also be central.
+    # Any other key, a wrong shape, a duplicate or Enforce without a central client id fails the render.
+    operatorHubIdentity:
+      mode: LogOnly
+      centralClientIds: []
+      edgeOperators: []
     # Service-account impersonation switch (AB#5114, SECRET phase 3). false (default): the
     # controller answers `apply=true` on POST {tenantId}/v1/serviceAccount/switchToImpersonation
     # with 409, the dry run (apply=false) always works. true: the switch may clear the stored
@@ -994,6 +1007,17 @@ services:
       dataset: ""
       # deployment.environment.name resource attribute (e.g. test-2)
       environment: ""
+    # Azure DevOps project URL, e.g. https://dev.azure.com/meshmakers/OctoMesh (AB#10170).
+    # Rendered as ADO_BASE_URL (Studio config key `adoBaseUrl`): the Decisions page links
+    # `AB#<id>` request references to <adoBaseUrl>/_workitems/edit/<id>. Empty = no variable,
+    # the references stay plain text. Anything but https://<host>[:port][/path] (no user info,
+    # query, fragment, quote, backslash, blank, $ ( ) or port outside 1-65535) fails the render.
+    adoBaseUrl: ""
+    # Studio assistant (AB#9576): off (default) | agent. agent renders ASSISTANT_MODE=agent
+    # (Studio config key `assistantMode`): the assistant panel and the first-run onboarding of
+    # starter tenants talk to the AI service's agent conversations. off renders nothing. Any
+    # other value (also fake, the local in-memory agent) fails the render.
+    assistantMode: "off"
     # set false to prevent deployment
     deploy: false
     # when set, the service will be deployed with the given full name

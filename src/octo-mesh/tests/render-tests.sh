@@ -6,7 +6,9 @@
 # REST deprecation wave dates (AB#8415), identity password methods switch (AB#8603), tenant-database prefix (AB#8797),
 # identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319),
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
-# runtime query time limit (AB#8897), operator LLM gateway default (AB#8452).
+# runtime query time limit (AB#8897), operator LLM gateway default (AB#8452),
+# studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
+# platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -683,5 +685,126 @@ renders_fail "value above int32 fails the render"              "got '3000000000'
 renders_fail "invalid value fails also with deploy false"      "got '-5'" render --set services.assetRepository.runtimeQuery.maxTimeMs=-5 --set services.assetRepository.deploy=false
 OUT="$(render --set services.assetRepository.deploy=false)"
 check "deploy false renders no runtime query variable"         bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$RQ"
+
+# 28. AB#10133: operator identities of /operatorHub (OCTO_OPERATORHUBIDENTITY__*), communication controller only
+OH=OCTO_OPERATORHUBIDENTITY__
+OHV="$(mktemp)"; printf 'services:\n  communication:\n    operatorHubIdentity:\n      mode: Enforce\n      centralClientIds: [central-a]\n      edgeOperators:\n        - clientId: edge-a\n          sites:\n            - tenantId: t1\n              deploymentSiteRtId: s1\n            - tenantId: t2\n              deploymentSiteRtId: s2\n' >"$OHV"
+OUT="$(render)"
+check "default renders mode LogOnly and no id"                 test "$(grep -A1 "name: ${OH}MODE" <<<"$(dep communication)" | grep -o 'value: "[A-Za-z]*"')" = 'value: "LogOnly"'
+check "default renders no client id variable"                  bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${OH}CENTRALCLIENTIDS"
+check "default renders no edge operator variable"              bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${OH}EDGEOPERATORS"
+OUT="$(render -f "$OHV")"
+ohv() { grep -A1 "name: ${OH}$1\$" <<<"$OUT" | grep -o 'value: ".*"'; } # value of one rendered variable
+check "Enforce is rendered with its value"                     test "$(ohv MODE)" = 'value: "Enforce"'
+check "central client id is rendered with its value"           test "$(ohv CENTRALCLIENTIDS__0)" = 'value: "central-a"'
+check "edge client id is rendered with its value"              test "$(ohv EDGEOPERATORS__0__CLIENTID)" = 'value: "edge-a"'
+check "site 0 tenant and rtId are rendered, not swapped"       test "$(ohv EDGEOPERATORS__0__SITES__0__TENANTID) $(ohv EDGEOPERATORS__0__SITES__0__DEPLOYMENTSITERTID)" = 'value: "t1" value: "s1"'
+check "site 1 tenant and rtId are rendered, not swapped"       test "$(ohv EDGEOPERATORS__0__SITES__1__TENANTID) $(ohv EDGEOPERATORS__0__SITES__1__DEPLOYMENTSITERTID)" = 'value: "t2" value: "s2"'
+check "no other operator identity variable is rendered"        test "$(grep -c "name: ${OH}" <<<"$OUT")" = 7
+check "rendered on the communication controller only"          test "$(grep -c "name: ${OH}MODE" <<<"$OUT")" = 1
+renders_fail "invalid mode fails the render"                   "services.communication.operatorHubIdentity.mode must be LogOnly or Enforce, got 'Bogus'" render --set services.communication.operatorHubIdentity.mode=Bogus
+renders_fail "Enforce without central client id fails"         "mode Enforce needs at least one entry in centralClientIds" render --set services.communication.operatorHubIdentity.mode=Enforce
+renders_fail "unknown key fails the render"                    "services.communication.operatorHubIdentity.centralClientId is not a known value" render --set services.communication.operatorHubIdentity.centralClientId=x
+renders_fail "unknown key fails with deploy false"             "operatorHubIdentity.edgeOperator is not a known value" render --set services.communication.operatorHubIdentity.edgeOperator=x --set services.communication.deploy=false
+renders_fail "empty central client id fails"                   "centralClientIds[0] must be a non-empty client id string" render --set 'services.communication.operatorHubIdentity.centralClientIds[0]='
+renders_fail "duplicate central client id fails"               "client id 'a' is listed twice" render --set 'services.communication.operatorHubIdentity.centralClientIds={a,a}'
+renders_fail "edge without sites fails"                        "edgeOperators[0].sites must be a non-empty list" render --set 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=e'
+renders_fail "client both central and edge fails"              "client id 'a' is already listed as a central operator" render --set 'services.communication.operatorHubIdentity.centralClientIds={a}' --set 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=a' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].tenantId=t' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].deploymentSiteRtId=s'
+renders_fail "site without rtId fails"                         "sites[0].deploymentSiteRtId must be a non-empty string" render --set 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=e' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].tenantId=t'
+renders_fail "operatorHubIdentity false fails"                 "services.communication.operatorHubIdentity must be a map, got 'false'" render --set services.communication.operatorHubIdentity=false
+renders_fail "numeric central client id fails"                 "centralClientIds[0] must be a non-empty client id string, got '123'" render --set 'services.communication.operatorHubIdentity.centralClientIds={123}'
+renders_fail "ids that differ only by whitespace are duplicates" "is listed twice" render --set-string 'services.communication.operatorHubIdentity.centralClientIds[0]=op' --set-string 'services.communication.operatorHubIdentity.centralClientIds[1]=op '
+renders_fail "central and edge id differing by whitespace fails" "is already listed as a central operator" render --set-string 'services.communication.operatorHubIdentity.centralClientIds[0]=op' --set-string 'services.communication.operatorHubIdentity.edgeOperators[0].clientId=op ' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].tenantId=t' --set 'services.communication.operatorHubIdentity.edgeOperators[0].sites[0].deploymentSiteRtId=s'
+renders_fail "misspelled section fails the render"             "services.communication.operatorHubIdentiy is not a known value" render --set services.communication.operatorHubIdentiy.mode=Enforce
+renders_fail "section under hubAuthorization fails"            "is not a known value" render --set services.communication.hubAuthorization.operatorHubIdentity.mode=Enforce
+renders_fail "section at the root fails"                       "operatorHubIdentity is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity" render --set operatorHubIdentity.mode=Enforce
+renders_fail "section on another service fails"                "services.assetRepository.operatorHubIdentity is not a known value" render --set services.assetRepository.operatorHubIdentity.mode=Enforce
+rm -f "$OHV"
+
+# AB#10170: services.studio.adoBaseUrl -> ADO_BASE_URL on the studio only, omitted when empty, https URL only
+ST=(--set services.studio.deploy=true --set services.studio.publicUri=https://studio.example.test)
+OUT="$(render "${ST[@]}")"
+check "default renders no ADO_BASE_URL"                       bash -c '! grep -q "ADO_BASE_URL" <<<"$0"' "$OUT"
+check "studio block is active (APP_URI rendered)"             grep -q 'name: APP_URI' <<<"$OUT"
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=  ')"
+check "blank adoBaseUrl renders no ADO_BASE_URL"              bash -c '! grep -q "ADO_BASE_URL" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh)"
+check "adoBaseUrl is rendered with its value"                 test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com/meshmakers/OctoMesh"'
+check "ADO_BASE_URL is rendered exactly once"                 test "$(grep -c 'name: ADO_BASE_URL$' <<<"$OUT")" = 1
+check "ADO_BASE_URL sits in the refinery-studio Deployment"   test "$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /name: ADO_BASE_URL$/{print k" "n}' <<<"$OUT" | grep -c '^Deployment .*refinery-studio')" = 1
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl= https://dev.azure.com/meshmakers/OctoMesh ')"
+check "adoBaseUrl is trimmed"                                 test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com/meshmakers/OctoMesh"'
+OUT="$(render --set services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh)"
+check "studio deploy false renders no ADO_BASE_URL"           bash -c '! grep -q "ADO_BASE_URL" <<<"$0"' "$OUT"
+renders_fail "http adoBaseUrl fails the render"               "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set services.studio.adoBaseUrl=http://dev.azure.com/meshmakers/OctoMesh
+renders_fail "javascript adoBaseUrl fails the render"         "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=javascript:alert(1)'
+renders_fail "adoBaseUrl with user info fails the render"     "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=https://u@dev.azure.com/x'
+renders_fail "adoBaseUrl with query fails the render"         "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set 'services.studio.adoBaseUrl=https://dev.azure.com/x?y=1'
+renders_fail "adoBaseUrl with fragment fails the render"      "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/x#y'
+renders_fail "adoBaseUrl with a stray quote fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/meshmakers/OctoMesh"'
+renders_fail "adoBaseUrl with a JSON key injection fails"     "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://x"\,"platformUri":"https://other'
+renders_fail "adoBaseUrl with a backslash fails the render"   "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/x\\y'
+renders_fail "adoBaseUrl with an inner blank fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/a b'
+renders_fail "adoBaseUrl with an empty host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://:443'
+renders_fail "adoBaseUrl with a percent host fails the render" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://%'
+renders_fail "adoBaseUrl with a dot host fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://.'
+renders_fail "upper-case scheme fails the render"             "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=HTTPS://dev.azure.com/x'
+renders_fail "adoBaseUrl with a Kubernetes VAR reference fails" "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com/$(PLATFORM_URI)'
+renders_fail "adoBaseUrl with port 0 fails the render"        "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com:0/x'
+renders_fail "adoBaseUrl with port 65536 fails the render"    "services.studio.adoBaseUrl must be an absolute https:// URL" render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com:65536/x'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:65535/x')"
+check "adoBaseUrl with port 65535 renders"                 grep -q 'value: "https://ado.example.test:65535/x"' <<<"$OUT"
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://ado.example.test:8443/org/Project%20One/')"
+check "adoBaseUrl with port, encoded path and trailing slash renders" test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://ado.example.test:8443/org/Project%20One/"'
+OUT="$(render "${ST[@]}" --set-string 'services.studio.adoBaseUrl=https://dev.azure.com')"
+check "adoBaseUrl without a path renders"                  test "$(grep -A1 'name: ADO_BASE_URL$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://dev.azure.com"'
+
+# AB#9576: services.studio.assistantMode -> ASSISTANT_MODE on the studio only; off (default) renders nothing, only agent renders
+OUT="$(render "${ST[@]}")"
+check "default assistantMode renders no ASSISTANT_MODE"        bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.assistantMode=off)"
+check "assistantMode off renders no ASSISTANT_MODE"            bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.assistantMode=false)"
+check "assistantMode false (YAML 1.1 reading of an unquoted off) renders nothing" bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+OUT="$(render "${ST[@]}" --set services.studio.assistantMode=agent)"
+check "assistantMode agent renders ASSISTANT_MODE=agent"       test "$(grep -A1 'name: ASSISTANT_MODE$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "agent"'
+check "ASSISTANT_MODE is rendered exactly once"                test "$(grep -c 'name: ASSISTANT_MODE$' <<<"$OUT")" = 1
+check "ASSISTANT_MODE sits in the refinery-studio Deployment"  test "$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /name: ASSISTANT_MODE$/{print k" "n}' <<<"$OUT" | grep -c '^Deployment .*refinery-studio')" = 1
+OUT="$(render "${ST[@]}" --set-string 'services.studio.assistantMode= agent ')"
+check "assistantMode is trimmed"                               test "$(grep -A1 'name: ASSISTANT_MODE$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "agent"'
+OUT="$(render --set services.studio.assistantMode=agent)"
+check "studio deploy false renders no ASSISTANT_MODE"          bash -c '! grep -q "ASSISTANT_MODE" <<<"$0"' "$OUT"
+renders_fail "assistantMode fake fails the render"             "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=fake
+renders_fail "assistantMode with another value fails"          "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=on
+renders_fail "assistantMode in upper case fails"               "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set services.studio.assistantMode=Agent
+renders_fail "assistantMode with a quote fails"                "services.studio.assistantMode must be off or agent" render "${ST[@]}" --set-string 'services.studio.assistantMode=agent"'
+
+# AB#10273: services.platformServices.publicUri -> {{service.platformServices}} on the communication controller only
+OUT="$(render --set services.platformServices.publicUri=https://platform-set.example.test)"
+check "platformServices publicUri renders SERVICEURLS__PLATFORMSERVICES from --set" test "$(grep -A1 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://platform-set.example.test"'
+check "SERVICEURLS__PLATFORMSERVICES is rendered exactly once"        test "$(grep -c 'name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$' <<<"$OUT")" = 1
+check "SERVICEURLS__PLATFORMSERVICES sits in the communication-controller Deployment" test "$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /name: OCTO_COMMUNICATIONCONTROLLER__SERVICEURLS__PLATFORMSERVICES$/{print k" "n}' <<<"$OUT" | grep -c '^Deployment .*communication')" = 1
+OUT="$(render --set services.platformServices.deploy=false --set services.platformServices.publicUri=)"
+check "platformServices with an empty publicUri renders no SERVICEURLS__PLATFORMSERVICES" bash -c '! grep -q "SERVICEURLS__PLATFORMSERVICES" <<<"$0"' "$OUT"
+renders_fail "platformServices deploy true with an empty publicUri fails" "services.platformServices.publicUri does not exist" render --set services.platformServices.deploy=true --set services.platformServices.publicUri=
+
+# AB#10273: octo-mesh-demo-app DEFAULT_TENANT: defaultTenant, else the operator-injected tenantId, else empty
+DEMO="$CHART/../octo-mesh-demo-app"
+demo_env() { helm template t "$DEMO" "$@" | grep -A1 'name: DEFAULT_TENANT$' | grep -o 'value: ".*"'; }
+check "demo app without tenant renders DEFAULT_TENANT empty"          test "$(demo_env)" = 'value: ""'
+check "demo app takes the operator's tenantId"                        test "$(demo_env --set tenantId=starter-1)" = 'value: "starter-1"'
+check "demo app defaultTenant wins over tenantId"                     test "$(demo_env --set tenantId=starter-1 --set defaultTenant=other)" = 'value: "other"'
+check "demo app empty defaultTenant falls back to tenantId"           test "$(demo_env --set tenantId=starter-1 --set-string defaultTenant=)" = 'value: "starter-1"'
+check "demo app useWorkloadTenant=false ignores tenantId"             test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=false)" = 'value: ""'
+check "demo app useWorkloadTenant=false keeps defaultTenant"          test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=false --set defaultTenant=other)" = 'value: "other"'
+check "demo app useWorkloadTenant as the string false ignores tenantId" test "$(demo_env --set tenantId=starter-1 --set-string useWorkloadTenant=false)" = 'value: ""'
+check "demo app useWorkloadTenant as the string True uses tenantId"   test "$(demo_env --set tenantId=starter-1 --set-string useWorkloadTenant=True)" = 'value: "starter-1"'
+check "demo app useWorkloadTenant null uses tenantId"                  test "$(demo_env --set tenantId=starter-1 --set useWorkloadTenant=null)" = 'value: "starter-1"'
+renders_fail "demo app useWorkloadTenant other than true or false fails" "useWorkloadTenant must be true or false" helm template t "$DEMO" --set-string useWorkloadTenant=no
+check "demo app trims and lower-cases the tenant"                     test "$(demo_env --set-string 'tenantId= Starter-1 ')" = 'value: "starter-1"'
+renders_fail "demo app tenantId with a quote fails"                   "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=x"\,"platformUri":"https://evil'
+renders_fail "demo app defaultTenant with a quote fails"              "must be a tenant id" helm template t "$DEMO" --set-string 'defaultTenant=a"b'
+renders_fail "demo app tenantId with a placeholder fails"             "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=${X}'
+renders_fail "demo app tenantId with a slash fails"                   "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=a/b'
 
 exit $fail

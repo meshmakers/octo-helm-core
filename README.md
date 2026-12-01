@@ -344,6 +344,38 @@ default (120000) applies. Any other key under `runtimeQuery` (for example MongoD
 render instead of being ignored, and so does a `runtimeQuery` that is not a map (`false`, `0`, `""`, text). Raise it per cluster only for a measured
 reason (the query durations of that cluster).
 
+### Refinery Studio: Azure DevOps link base (AB#10170)
+
+The Decisions page of Refinery Studio links a decision request's `AB#<id>` reference to
+`<adoBaseUrl>/_workitems/edit/<id>` (Studio runtime config key `adoBaseUrl`, AB#10169).
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `services.studio.adoBaseUrl` | `""` | `ADO_BASE_URL` (studio only) |
+
+Set it to the Azure DevOps project URL, for example `https://dev.azure.com/meshmakers/OctoMesh`. Empty (or blank)
+renders no variable and the references stay plain text. The value is trimmed; anything but `https://<host>[:port][/path]`
+(host of DNS labels, port 1-65535, path of RFC 3986 path characters without `$`, `(` and `)`, so no user info, query,
+fragment, quote, backslash, blank or `$(VAR)` reference)
+fails the render: the Studio entrypoint pastes the value raw into a JSON string of `config.json`, and Studio ignores a
+value that is no valid https URL. It is a plain value, not a secret, and is rendered only when the studio is deployed
+(`services.studio.deploy: true`).
+
+### Refinery Studio: assistant mode (AB#9576)
+
+Switches the Studio assistant (the Cmd/Ctrl+J panel and the first-run onboarding of starter tenants) per cluster
+(Studio runtime config key `assistantMode`).
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `services.studio.assistantMode` | `"off"` | `ASSISTANT_MODE` (studio only, rendered for `agent` only) |
+
+`agent` renders `ASSISTANT_MODE=agent`: the assistant talks to the agent conversations of the cluster's AI service
+(`services.aiServices`, which must run the agent runner). `off` (also empty, or an unquoted `off` that YAML reads as
+`false`) renders nothing, so the Studio entrypoint keeps its default `off` and manifests of clusters that do not set the
+value stay unchanged. Any other value fails the render, also `fake`: the in-memory agent is for local development only.
+The value is trimmed and rendered only when the studio is deployed (`services.studio.deploy: true`).
+
 ### Render octo-mesh chart template locally and display the output
 
 ```bash
