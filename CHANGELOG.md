@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed (AB#10273)
+- **octo-mesh-demo-app dev charts pin the matching libraries image.** The chart's `appVersion` is the image tag it pulls
+  (`image.tag` stays empty). A main build packaged it with this repository's own build number, which names an unrelated
+  octo-frontend-libraries image (or none). A main build now pins the newest succeeded main build of
+  `octo-frontend-libraries-CI` (its build number is the image tag), resolved by `devops-build/resolve-demo-app-image-tag.sh`
+  (tests in `devops-build/tests/`, run by the CI). Release builds keep their own number (the release train tags both
+  repositories with the same version); other branches too. No image key in any values: the tag stays the chart's.
+
 ### Added (AB#10273)
 - **octo-mesh-demo-app: value `defaultTenant`** (default empty), rendered as `DEFAULT_TENANT`; empty falls back to the
   `tenantId` the communication operator injects for the workload. The app then opens that tenant's Runtime Browser and
