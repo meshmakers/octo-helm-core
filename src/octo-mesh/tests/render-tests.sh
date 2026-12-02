@@ -137,6 +137,20 @@ check "forceClassicWatch=true renders the env exactly once" test "$(grep -c 'FOR
 check "forceClassicWatch string \"false\" stays off (not truthy)" bash -c "! helm template o '$TMP/octo-mesh-communication-operator' --set operator.authUri=https://connect.example.test --set-string operator.forceClassicWatch=false | grep -q 'FORCECLASSICWATCH'"
 renders_fail "forceClassicWatch garbage value fails" "must be true or false" op --set operator.forceClassicWatch=yes
 
+# 9a2. AB#10423: operator.workloadCommandConcurrency -> OPERATOR__WORKLOADCOMMANDCONCURRENCY. Default 4; 1 is the rollback lever.
+OUT="$(op)"
+check "workloadCommandConcurrency default renders 4 once" test "$(grep -A1 'name: OPERATOR__WORKLOADCOMMANDCONCURRENCY$' <<<"$OUT" | grep -c 'value: "4"')" = 1
+check "workloadCommandConcurrency default renders the env exactly once" test "$(grep -c 'WORKLOADCOMMANDCONCURRENCY' <<<"$OUT")" = 1
+OUT="$(op --set operator.workloadCommandConcurrency=1)"
+check "workloadCommandConcurrency=1 renders 1" test "$(grep -A1 'name: OPERATOR__WORKLOADCOMMANDCONCURRENCY$' <<<"$OUT" | grep -c 'value: "1"')" = 1
+OUT="$(op -f /dev/stdin <<<'operator: {workloadCommandConcurrency: 1}')"
+check "workloadCommandConcurrency=1 from a values file renders 1" test "$(grep -A1 'name: OPERATOR__WORKLOADCOMMANDCONCURRENCY$' <<<"$OUT" | grep -c 'value: "1"')" = 1
+check "workloadCommandConcurrency=null renders nothing (operator default)" bash -c "! helm template o '$TMP/octo-mesh-communication-operator' --set operator.authUri=https://connect.example.test --set operator.workloadCommandConcurrency=null | grep -q 'WORKLOADCOMMANDCONCURRENCY'"
+renders_fail "workloadCommandConcurrency=0 fails" "must be a whole number >= 1" op --set operator.workloadCommandConcurrency=0
+renders_fail "workloadCommandConcurrency=-1 fails" "must be a whole number >= 1" op --set operator.workloadCommandConcurrency=-1
+renders_fail "workloadCommandConcurrency=2.5 fails" "must be a whole number >= 1" op --set operator.workloadCommandConcurrency=2.5
+renders_fail "workloadCommandConcurrency=four fails" "must be a whole number >= 1" op --set operator.workloadCommandConcurrency=four
+
 # 9b. AB#8452: operator.llmGatewayUrl -> OPERATOR__LLMGATEWAYURL (cluster default of the LLM gateway). Empty by default.
 OUT="$(op)"
 check "llmGatewayUrl default: no env rendered" bash -c "! grep -q 'LLMGATEWAYURL' <<<\"\$1\"" _ "$OUT"

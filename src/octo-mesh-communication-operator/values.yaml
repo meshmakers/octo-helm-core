@@ -110,6 +110,16 @@ operator:
   # value fails the render. Only rendered when true; changing it restarts the pod.
   forceClassicWatch: false
 
+  # How many workload commands (helm deploy, undeploy, scale) of different releases the
+  # operator runs at the same time, rendered as OPERATOR__WORKLOADCOMMANDCONCURRENCY
+  # (AB#10423). Commands of one release always run one after the other; one slot is kept
+  # for the workloads of new deployment sites. 1 runs every command one after the other
+  # (the behaviour before AB#10423, the rollback lever). Must be a whole number >= 1;
+  # anything else fails the render. Null (or removed) renders nothing and keeps the
+  # operator's own default (4). Changing it restarts the pod. Needs an operator with
+  # AB#10423; older operators ignore the variable.
+  workloadCommandConcurrency: 4
+
   # Controller URI projected into the Helm values of every deployed workload. Empty
   # (default) projects communicationControllerUri, which is correct wherever operator
   # and workloads resolve the same name the same way. Set it when the operator needs

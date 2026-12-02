@@ -187,6 +187,18 @@ spec:
         - name: OPERATOR__FORCECLASSICWATCH
           value: "true"
         {{- end }}
+        {{- /*
+          AB#10423: operator.workloadCommandConcurrency -> OPERATOR__WORKLOADCOMMANDCONCURRENCY. Null renders
+          nothing (the operator keeps its own default); otherwise a whole number >= 1, anything else fails.
+        */}}
+        {{- if not (kindIs "invalid" .Values.operator.workloadCommandConcurrency) }}
+        {{- $workloadConcurrency := toString .Values.operator.workloadCommandConcurrency }}
+        {{- if not (regexMatch "^[1-9][0-9]*$" $workloadConcurrency) }}
+        {{- fail (printf "operator.workloadCommandConcurrency must be a whole number >= 1, got %q" $workloadConcurrency) }}
+        {{- end }}
+        - name: OPERATOR__WORKLOADCOMMANDCONCURRENCY
+          value: {{ $workloadConcurrency | quote }}
+        {{- end }}
         {{- if .Values.operator.reportingServiceUri }}
         - name: OPERATOR__REPORTINGSERVICEURI
           value: {{ .Values.operator.reportingServiceUri | quote }}
