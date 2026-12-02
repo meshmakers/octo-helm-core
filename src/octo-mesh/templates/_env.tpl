@@ -803,8 +803,8 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|workloads?allow|allowlist" $norm) (not (has $full $legal)) }}
-{{- if regexMatch "workloads?allow|allowlist" $norm }}
+{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|workloads?allow|^allowlists?$" $norm) (not (has $full $legal)) }}
+{{- if regexMatch "workloads?allow|^allowlists?$" $norm }}
 {{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
@@ -1079,8 +1079,10 @@ repository (it would refuse every workload). Checked once per render, independen
 {{- if and (eq $mode "Enforce") (eq (len $lists.helmRepositories) 0) }}
 {{- fail "services.communication.workloadAllowList.mode Enforce needs at least one entry in helmRepositories: without it every workload deploy is refused" }}
 {{- end }}
-{{- /* host: letters, digits, dots and dashes, optional numeric port; the controller drops any other entry */ -}}
-{{- $urlPattern := "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[^?#[:space:]]*)?$" }}
+{{- /* host: a DNS name (letters, digits, dots, dashes; no IPv6 literal), optional port 0-65535; the controller drops
+any other entry, so the render refuses it instead */ -}}
+{{- $port := "([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])" }}
+{{- $urlPattern := printf "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
 {{- $seen := dict }}
 {{- range $i, $url := $lists.helmRepositories }}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch $urlPattern (trim $url))) }}

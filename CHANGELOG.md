@@ -8,8 +8,9 @@
   Helm repositories, image registries and cluster-secret charts tenant workloads may deploy (security pieces B and D).
   `mode: Audit` (default) changes no deploy and logs every deploy `Enforce` would refuse; `Enforce` refuses it. The
   render fails on an unknown key, a wrong shape, a duplicate, a repository that is not an absolute URL (or carries user
-  info, a query or a fragment), a registry without a registry host, `Enforce` without a Helm repository, and a
-  `workloadAllowList` key anywhere else in the values. Needs a controller with AB#10274 pieces B and D; an older
+  info, a query or a fragment), a registry without a registry host, `Enforce` without a Helm repository, a
+  `false`, `0` or other non-text mode, and a `workloadAllowList`-like key anywhere else in the values (also a plural
+  `workloadsAllowList` or a bare `allowList` section). Needs a controller with AB#10274 pieces B and D; an older
   controller ignores the variables. Clusters that do not set it render `Audit` and change nothing.
 
 ### Fixed (AB#10273)

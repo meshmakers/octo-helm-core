@@ -844,7 +844,8 @@ services:
     #                         as a warning "Workload allow-list (Audit)" naming the rule (the inventory); Enforce:
     #                         refused with an error naming the rule. Roll back = Audit + CD run.
     #   helmRepositories    - Helm repository URLs a workload chart may come from, e.g.
-    #                         https://meshmakers.github.io/charts. At least one with Enforce.
+    #                         https://meshmakers.github.io/charts (DNS host, no IPv6 literal, port up to 65535, no user
+    #                         info, query or fragment). At least one with Enforce.
     #   imageRegistries     - registries or registry/namespace prefixes a workload's ValuesYaml / Values[] may name
     #                         for an image, e.g. docker.io/meshmakers or docker.mm.cloud.
     #   clusterSecretCharts - [{repositoryUrl, chartName}]: the charts whose workloads may receive the cluster's shared
