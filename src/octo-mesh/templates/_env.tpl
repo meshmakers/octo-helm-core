@@ -803,8 +803,11 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|workloads?allow|^allowlists?$" $norm) (not (has $full $legal)) }}
-{{- if regexMatch "workloads?allow|^allowlists?$" $norm }}
+{{- /* allow-list-like: "workload allow" anywhere, or a name ending in "allowlist(s)" that is no prefixed annotation or
+label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlist-source-range) */ -}}
+{{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
+{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm)) (not (has $full $legal)) }}
+{{- if $allowKey }}
 {{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
