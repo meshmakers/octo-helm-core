@@ -9,8 +9,11 @@
   `DeployPipeline@1` node then deploys through the CK method `System.Communication/Pipeline.Deploy-1` instead of the
   REST call (per adapter; a per-adapter ValueOverride still wins). A value that is not an absolute http(s) URL without
   user info, query or fragment fails the render. Needs a communication operator with AB#9563; older operators ignore
-  the variable. Not set on any cluster here; the cluster values follow with the release trains. Rides with the next
-  chart version (no version bump in this change).
+  the variable. Set it per cluster from the cluster's asset repository URL (octo-mesh-deployment values next to
+  `communicationControllerUri`, e.g. `http://octo-mesh-asset-rep-services.octo.svc.cluster.local/`; an edge cluster uses
+  the central public URL). A changed value reaches a running adapter only when the operator redeploys its workload
+  (next deploy of the adapter). Not set on any cluster here; the cluster values follow with the release trains. Rides
+  with the next chart version (no version bump in this change).
 
 ### Fixed (AB#10273)
 - **octo-mesh-demo-app dev charts pin the matching libraries image.** The chart's `appVersion` is the image tag it pulls

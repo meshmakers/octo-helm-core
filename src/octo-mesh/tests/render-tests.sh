@@ -150,6 +150,20 @@ renders_fail "llmGatewayUrl with a query fails" "must be an absolute http(s) URL
 renders_fail "llmGatewayUrl with a fragment fails" "must be an absolute http(s) URL" op --set-string 'operator.llmGatewayUrl=https://ai.test-2.mm.cloud#f'
 renders_fail "llmGatewayUrl with only blanks fails" "must be an absolute http(s) URL" op --set-string 'operator.llmGatewayUrl= '
 
+# 9c. AB#9563: operator.assetRepositoryServiceUri -> OPERATOR__ASSETREPOSITORYSERVICEURI, set per cluster from the
+# cluster's asset repository URL. Empty by default (the adapters keep the REST call of DeployPipeline@1).
+OUT="$(op)"
+check "assetRepositoryServiceUri default: no env rendered" bash -c "! grep -q 'ASSETREPOSITORYSERVICEURI' <<<\"\$1\"" _ "$OUT"
+OUT="$(op --set operator.assetRepositoryServiceUri=http://octo-mesh-asset-rep-services.octo.svc.cluster.local/)"
+check "assetRepositoryServiceUri renders OPERATOR__ASSETREPOSITORYSERVICEURI with the value once" test "$(grep -A1 'name: OPERATOR__ASSETREPOSITORYSERVICEURI$' <<<"$OUT" | grep -c 'value: "http://octo-mesh-asset-rep-services.octo.svc.cluster.local/"')" = 1
+check "assetRepositoryServiceUri with port and path renders" op --set operator.assetRepositoryServiceUri=https://assets.test-2.mm.cloud:8443/base
+renders_fail "assetRepositoryServiceUri without scheme fails" "must be an absolute http(s) URL" op --set operator.assetRepositoryServiceUri=assets.test-2.mm.cloud
+renders_fail "assetRepositoryServiceUri with another scheme fails" "must be an absolute http(s) URL" op --set operator.assetRepositoryServiceUri=ftp://assets.test-2.mm.cloud
+renders_fail "assetRepositoryServiceUri with user info fails" "must be an absolute http(s) URL" op --set 'operator.assetRepositoryServiceUri=https://user:pw@assets.test-2.mm.cloud'
+renders_fail "assetRepositoryServiceUri with a query fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://assets.test-2.mm.cloud?x=1'
+renders_fail "assetRepositoryServiceUri with a fragment fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://assets.test-2.mm.cloud#f'
+renders_fail "assetRepositoryServiceUri with only blanks fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri= '
+
 # 10. AB#5868: /metrics must not be reachable through the public ingress.
 #     Layer 1 (services): /metrics only on a dedicated listener that no Service port and no Ingress backend names.
 #     Layer 2 (ingress): nginx answers 404 for /metrics even if a service served it on the routed port.
