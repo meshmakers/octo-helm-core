@@ -8,7 +8,7 @@
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452),
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
-# platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273).
+# platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -720,6 +720,42 @@ renders_fail "section under hubAuthorization fails"            "is not a known v
 renders_fail "section at the root fails"                       "operatorHubIdentity is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity" render --set operatorHubIdentity.mode=Enforce
 renders_fail "section on another service fails"                "services.assetRepository.operatorHubIdentity is not a known value" render --set services.assetRepository.operatorHubIdentity.mode=Enforce
 rm -f "$OHV"
+
+# 29. AB#10274: workload allow-list of the communication controller (OCTO_WORKLOADALLOWLIST__*)
+WA=OCTO_WORKLOADALLOWLIST__
+WAV="$(mktemp)"; printf 'services:\n  communication:\n    workloadAllowList:\n      mode: Enforce\n      helmRepositories: [https://meshmakers.github.io/charts, " https://meshmakers.github.io/apps/ "]\n      imageRegistries: [docker.io/meshmakers, docker.mm.cloud, "localhost:5000"]\n      clusterSecretCharts:\n        - repositoryUrl: https://meshmakers.github.io/apps\n          chartName: energy-community\n' >"$WAV"
+OUT="$(render)"
+check "default renders mode Audit"                             test "$(grep -A1 "name: ${WA}MODE" <<<"$(dep communication)" | grep -o 'value: "[A-Za-z]*"')" = 'value: "Audit"'
+check "default renders no list variable"                       test "$(grep -c "name: ${WA}" <<<"$OUT")" = 1
+OUT="$(render -f "$WAV")"
+wav() { grep -A1 "name: ${WA}$1\$" <<<"$OUT" | grep -o 'value: ".*"'; } # value of one rendered variable
+check "Enforce is rendered with its value"                     test "$(wav MODE)" = 'value: "Enforce"'
+check "helm repository 0 is rendered"                          test "$(wav HELMREPOSITORIES__0)" = 'value: "https://meshmakers.github.io/charts"'
+check "helm repository 1 is rendered trimmed"                  test "$(wav HELMREPOSITORIES__1)" = 'value: "https://meshmakers.github.io/apps/"'
+check "image registries are rendered"                          test "$(wav IMAGEREGISTRIES__0) $(wav IMAGEREGISTRIES__1) $(wav IMAGEREGISTRIES__2)" = 'value: "docker.io/meshmakers" value: "docker.mm.cloud" value: "localhost:5000"'
+check "cluster secret chart is rendered, not swapped"          test "$(wav CLUSTERSECRETCHARTS__0__REPOSITORYURL) $(wav CLUSTERSECRETCHARTS__0__CHARTNAME)" = 'value: "https://meshmakers.github.io/apps" value: "energy-community"'
+check "no other allow-list variable is rendered"               test "$(grep -c "name: ${WA}" <<<"$OUT")" = 8
+check "rendered on the communication controller only"          test "$(grep -c "name: ${WA}MODE" <<<"$OUT")" = 1
+renders_fail "invalid mode fails the render"                   "services.communication.workloadAllowList.mode must be Audit or Enforce, got 'LogOnly'" render --set services.communication.workloadAllowList.mode=LogOnly
+renders_fail "Enforce without helm repository fails"           "mode Enforce needs at least one entry in helmRepositories" render --set services.communication.workloadAllowList.mode=Enforce
+renders_fail "unknown key fails the render"                    "services.communication.workloadAllowList.helmRepository is not a known value" render --set 'services.communication.workloadAllowList.helmRepository=x'
+renders_fail "unknown key fails with deploy false"             "workloadAllowList.registries is not a known value" render --set 'services.communication.workloadAllowList.registries=x' --set services.communication.deploy=false
+renders_fail "relative helm repository fails"                  "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=meshmakers.github.io/charts'
+renders_fail "helm repository with user info fails"            "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://u:p@example.test/charts'
+renders_fail "helm repository with query fails"                "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/charts?x=1'
+renders_fail "duplicate helm repository fails"                 "is listed twice" render --set 'services.communication.workloadAllowList.helmRepositories={https://example.test/c,https://EXAMPLE.test/c/}'
+renders_fail "registry without host fails"                     "imageRegistries[0] must be a registry host" render --set 'services.communication.workloadAllowList.imageRegistries[0]=meshmakers'
+renders_fail "registry with scheme fails"                      "imageRegistries[0] must be a registry host" render --set 'services.communication.workloadAllowList.imageRegistries[0]=https://docker.io'
+renders_fail "duplicate registry fails"                        "is listed twice" render --set 'services.communication.workloadAllowList.imageRegistries={docker.io/meshmakers,docker.io/meshmakers/}'
+renders_fail "cluster secret chart without name fails"         "clusterSecretCharts[0].chartName must be a non-empty string" render --set 'services.communication.workloadAllowList.clusterSecretCharts[0].repositoryUrl=https://example.test/c'
+renders_fail "cluster secret chart unknown key fails"          "clusterSecretCharts[0].chart is not a known value" render --set 'services.communication.workloadAllowList.clusterSecretCharts[0].chart=x'
+renders_fail "cluster secret chart as text fails"              "clusterSecretCharts[0] must be a map" render --set 'services.communication.workloadAllowList.clusterSecretCharts[0]=x'
+renders_fail "list as text fails"                              "services.communication.workloadAllowList.imageRegistries must be a list" render --set 'services.communication.workloadAllowList.imageRegistries=docker.io'
+renders_fail "workloadAllowList false fails"                   "services.communication.workloadAllowList must be a map, got 'false'" render --set services.communication.workloadAllowList=false
+renders_fail "misspelled section fails the render"             "services.communication.workloadAllowlists is not a known value" render --set services.communication.workloadAllowlists.mode=Enforce
+renders_fail "section at the root fails"                       "workloadAllowList is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" render --set workloadAllowList.mode=Enforce
+renders_fail "section on another service fails"                "services.assetRepository.workloadAllowList is not a known value" render --set services.assetRepository.workloadAllowList.mode=Enforce
+rm -f "$WAV"
 
 # AB#10170: services.studio.adoBaseUrl -> ADO_BASE_URL on the studio only, omitted when empty, https URL only
 ST=(--set services.studio.deploy=true --set services.studio.publicUri=https://studio.example.test)

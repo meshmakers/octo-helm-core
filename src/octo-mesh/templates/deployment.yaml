@@ -23,6 +23,8 @@
 {{- include "octo-mesh.mutation-scope-validate" . }}
 {{- /* AB#10133: operator hub identity values, validated once and independent of deploy (output discarded) */}}
 {{- $_ := include "octo-mesh.operator-hub-identity-env" (dict "cfg" ((.Values.services.communication | default dict).operatorHubIdentity)) }}
+{{- /* AB#10274: workload allow-list values, checked once per render and independent of deploy (output discarded) */}}
+{{- $_ := include "octo-mesh.workload-allow-list-env" (dict "cfg" ((.Values.services.communication | default dict).workloadAllowList)) }}
 {{- /* AB#8897: runtime query time limit, validated once and independent of deploy (output discarded) */}}
 {{- $_ := include "octo-mesh.runtime-query-env" (dict "runtimeQuery" .Values.services.assetRepository.runtimeQuery) }}
 {{- include "octo-mesh.gate-key-scan" (dict "node" .Values "path" "") }}

@@ -838,6 +838,23 @@ services:
       mode: LogOnly
       centralClientIds: []
       edgeOperators: []
+    # Allow-list of what tenant workloads (Application, Adapter) may deploy (AB#10274 pieces B and D), checked by the
+    # controller on every deploy before the operator is told. Rendered as OCTO_WORKLOADALLOWLIST__*.
+    #   mode                - Audit (default): nothing is refused, every deploy an enforcing run would refuse is logged
+    #                         as a warning "Workload allow-list (Audit)" naming the rule (the inventory); Enforce:
+    #                         refused with an error naming the rule. Roll back = Audit + CD run.
+    #   helmRepositories    - Helm repository URLs a workload chart may come from, e.g.
+    #                         https://meshmakers.github.io/charts. At least one with Enforce.
+    #   imageRegistries     - registries or registry/namespace prefixes a workload's ValuesYaml / Values[] may name
+    #                         for an image, e.g. docker.io/meshmakers or docker.mm.cloud.
+    #   clusterSecretCharts - [{repositoryUrl, chartName}]: the charts whose workloads may receive the cluster's shared
+    #                         data-store credentials (ReceivesClusterSecrets).
+    # Any other key, a wrong shape, a duplicate or Enforce without a Helm repository fails the render.
+    workloadAllowList:
+      mode: Audit
+      helmRepositories: []
+      imageRegistries: []
+      clusterSecretCharts: []
     # Service-account impersonation switch (AB#5114, SECRET phase 3). false (default): the
     # controller answers `apply=true` on POST {tenantId}/v1/serviceAccount/switchToImpersonation
     # with 409, the dry run (apply=false) always works. true: the switch may clear the stored
