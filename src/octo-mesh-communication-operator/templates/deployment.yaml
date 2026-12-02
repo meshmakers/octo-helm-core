@@ -207,10 +207,22 @@ spec:
           AB#9563: the asset repository the adapters reach, projected by the operator into every workload's values as
           assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
           DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).
+          Invariant (6-tyr finding on PR #55): the adapter sends its service-account token to this URL, so it must be
+          https unless the host is cluster-internal: <name>.<...>.svc, <name>.<...>.svc.cluster.local or a bare service
+          name without dots (lower-case DNS labels, the first one starting with a letter so that integer or hex IPv4
+          literals such as 3405803783 or 0xcb007107 fail; optional numeric port). The scheme is matched case-sensitively, so
+          HTTP:// fails. The error messages never print the value (it could carry user info).
         */}}
         {{- with .Values.operator.assetRepositoryServiceUri }}
-        {{- if not (regexMatch "^https?://[^/\\s?#@]+(/[^\\s?#]*)?$" (toString .)) }}
-        {{- fail (printf "operator.assetRepositoryServiceUri must be an absolute http(s) URL without user info, query or fragment, got %q" (toString .)) }}
+        {{- $assetRepoUri := toString . }}
+        {{- if not (regexMatch "^https?://[^/\\s?#@]+(/[^\\s?#]*)?$" $assetRepoUri) }}
+        {{- fail "operator.assetRepositoryServiceUri must be an absolute http(s) URL without user info, query or fragment (value not shown)" }}
+        {{- end }}
+        {{- if hasPrefix "http://" $assetRepoUri }}
+        {{- $assetRepoHost := regexReplaceAll ":[0-9]+$" (regexReplaceAll "^http://([^/]+).*$" $assetRepoUri "${1}") "" }}
+        {{- if not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?((\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\\.svc(\\.cluster\\.local)?)?$" $assetRepoHost) }}
+        {{- fail "operator.assetRepositoryServiceUri must use https unless the host is cluster-internal (*.svc, *.svc.cluster.local or a bare service name): the adapter sends its service-account token there (value not shown)" }}
+        {{- end }}
         {{- end }}
         - name: OPERATOR__ASSETREPOSITORYSERVICEURI
           value: {{ . | quote }}

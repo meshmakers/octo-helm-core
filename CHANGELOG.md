@@ -26,11 +26,13 @@
   `assetRepositoryServiceUri`; the mesh adapter chart renders it as `OCTO_ADAPTER__ASSETREPOSITORYSERVICESURI` and its
   `DeployPipeline@1` node then deploys through the CK method `System.Communication/Pipeline.Deploy-1` instead of the
   REST call (per adapter; a per-adapter ValueOverride still wins). A value that is not an absolute http(s) URL without
-  user info, query or fragment fails the render. Needs a communication operator with AB#9563; older operators ignore
+  user info, query or fragment fails the render; plain `http` is accepted only for a cluster-internal host (`*.svc`,
+  `*.svc.cluster.local` or a bare service name without dots that starts with a letter), a public host needs `https` because the adapter sends its
+  service-account token to this URL; the render error never prints the value. Needs a communication operator with AB#9563; older operators ignore
   the variable. Set it per cluster from the cluster's asset repository URL (octo-mesh-deployment values next to
   `communicationControllerUri`, e.g. `http://octo-mesh-asset-rep-services.octo.svc.cluster.local/`; an edge cluster uses
-  the central public URL). A changed value reaches a running adapter only when the operator redeploys its workload
-  (next deploy of the adapter). Not set on any cluster here; the cluster values follow with the release trains. Rides
+  the central public https URL). Setting or changing the value changes the desired state of every workload on the
+  cluster, so the next reconciliation redeploys each of them once; a running adapter gets the value with that redeploy. Not set on any cluster here; the cluster values follow with the release trains. Rides
   with the next chart version (no version bump in this change).
 
 ### Added (AB#10274)
