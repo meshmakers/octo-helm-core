@@ -203,6 +203,18 @@ spec:
         - name: OPERATOR__LLMGATEWAYURL
           value: {{ . | quote }}
         {{- end }}
+        {{- /*
+          AB#9563: the asset repository the adapters reach, projected by the operator into every workload's values as
+          assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
+          DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).
+        */}}
+        {{- with .Values.operator.assetRepositoryServiceUri }}
+        {{- if not (regexMatch "^https?://[^/\\s?#@]+(/[^\\s?#]*)?$" (toString .)) }}
+        {{- fail (printf "operator.assetRepositoryServiceUri must be an absolute http(s) URL without user info, query or fragment, got %q" (toString .)) }}
+        {{- end }}
+        - name: OPERATOR__ASSETREPOSITORYSERVICEURI
+          value: {{ . | quote }}
+        {{- end }}
         {{- if .Values.operator.authUri }}
         - name: OPERATOR__AUTHURI
           value: {{ .Values.operator.authUri | quote }}
