@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Added (AB#10274 piece C)
+- **octo-mesh-communication-operator: value `services.communication.workloadAllowList`**, the same value path as the
+  octo-mesh chart, rendered as `OCTO_WORKLOADALLOWLIST__*` on the operator (`MODE`, `HELMREPOSITORIES__<i>`,
+  `IMAGEREGISTRIES__<i>`, `CLUSTERSCOPEDCHARTS__<i>__REPOSITORYURL` / `__CHARTNAME`). One values file per cluster
+  (for example `clusters/<cluster>/values-workload-allow-list.yaml`, passed to both CD runs as an extra values file)
+  drives the controller's check of the values and the operator's check of the rendered manifest. New key
+  `clusterScopedCharts` ([{repositoryUrl, chartName}]): the charts whose manifest may contain cluster-scoped objects.
+  `clusterSecretCharts` is checked but not rendered on the operator. The render fails like the octo-mesh chart's (unknown
+  key, wrong shape, duplicate, invalid mode, Enforce without a Helm repository, an allow-list-like key anywhere else in
+  the values tree), and also on Enforce without an image registry and on any other key under `services` or
+  `services.communication`. Both charts accept only https Helm repositories and, in mode Enforce, refuse a public registry where anyone
+  publishes (docker.io, ghcr.io, quay.io, gcr.io and *.gcr.io, *.pkg.dev, public.ecr.aws, registry.gitlab.com, codeberg.org, gitea.com; with or without a port; ttl.sh even with a path; a deny list, not exhaustive) without a namespace path; in Audit such an entry renders and NOTES.txt
+  warns, so an Audit list being narrowed (test-2: `docker.io`) never breaks a deploy. Needs an
+  operator with AB#10274 piece C; an older operator ignores the variables. Unset renders `Audit` and changes nothing.
+- **octo-mesh: `services.communication.workloadAllowList.clusterScopedCharts`** is accepted and checked like
+  `clusterSecretCharts`, but not rendered for the controller (it is the operator's list), so the shared file renders in
+  both charts.
+
 ### Added (AB#10274)
 - **octo-mesh: value `services.communication.workloadAllowList`** (`mode`, `helmRepositories`, `imageRegistries`,
   `clusterSecretCharts`), rendered on the communication controller as `OCTO_WORKLOADALLOWLIST__*`: the allow-list of

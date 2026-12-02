@@ -808,7 +808,7 @@ label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlis
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
 {{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm)) (not (has $full $legal)) }}
 {{- if $allowKey }}
-{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts)" $full) }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
 {{- else if regexMatch "mutations?scop" $norm }}
@@ -1043,7 +1043,8 @@ AB#10274 pieces B and D: the communication controller's allow-list of what tenan
 WorkloadAllowList, WorkloadAllowListOptions): the mode (Audit | Enforce, default Audit = the controller's code
 default), the Helm repository URLs a workload chart may come from, the image registries (or registry/namespace
 prefixes) a workload's values may name, and the (repositoryUrl, chartName) pairs whose workloads may receive the
-cluster's shared data-store credentials (ReceivesClusterSecrets). Rendered as OCTO_WORKLOADALLOWLIST__MODE,
+cluster's shared data-store credentials (ReceivesClusterSecrets). clusterScopedCharts belongs to the communication
+operator (piece C, same values file): checked here, not rendered. Rendered as OCTO_WORKLOADALLOWLIST__MODE,
 __HELMREPOSITORIES__<i>, __IMAGEREGISTRIES__<i> and __CLUSTERSECRETCHARTS__<i>__REPOSITORYURL / __CHARTNAME (the
 controller strips the OCTO_ prefix). Fails the render on: an unknown key, a mode other than Audit or Enforce, an entry
 that is not a non-empty string or has the wrong shape, a repository that is not an absolute URL, a registry that does
@@ -1058,12 +1059,12 @@ repository (it would refuse every workload). Checked once per render, independen
 {{- fail (printf "services.communication.workloadAllowList must be a map, got '%v'" $cfg) }}
 {{- end }}
 {{- range $k, $_ := $cfg }}
-{{- if not (has $k (list "mode" "helmRepositories" "imageRegistries" "clusterSecretCharts")) }}
-{{- fail (printf "services.communication.workloadAllowList.%s is not a known value: known are mode, helmRepositories, imageRegistries and clusterSecretCharts" $k) }}
+{{- if not (has $k (list "mode" "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts")) }}
+{{- fail (printf "services.communication.workloadAllowList.%s is not a known value: known are mode, helmRepositories, imageRegistries, clusterSecretCharts and clusterScopedCharts" $k) }}
 {{- end }}
 {{- end }}
 {{- $lists := dict }}
-{{- range $name := list "helmRepositories" "imageRegistries" "clusterSecretCharts" }}
+{{- range $name := list "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts" }}
 {{- $l := get $cfg $name }}
 {{- if kindIs "invalid" $l }}
 {{- $l = list }}
@@ -1085,11 +1086,13 @@ repository (it would refuse every workload). Checked once per render, independen
 {{- /* host: a DNS name (letters, digits, dots, dashes; no IPv6 literal), optional port 0-65535; the controller drops
 any other entry, so the render refuses it instead */ -}}
 {{- $port := "([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])" }}
-{{- $urlPattern := printf "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
+{{- /* AB#10274 (Tyr): https only - a plain-http repository lets an on-path attacker swap the chart while its URL still
+matches the list */ -}}
+{{- $urlPattern := printf "^[Hh][Tt][Tt][Pp][Ss]://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
 {{- $seen := dict }}
 {{- range $i, $url := $lists.helmRepositories }}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch $urlPattern (trim $url))) }}
-{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d] must be an absolute URL without user info, query or fragment, got '%v'" $i $url) }}
+{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d] must be an absolute URL with https, without user info, query or fragment, got '%v'" $i $url) }}
 {{- end }}
 {{- $key := trimSuffix "/" (lower (trim $url)) }}
 {{- if hasKey $seen $key }}
@@ -1104,6 +1107,11 @@ any other entry, so the render refuses it instead */ -}}
 {{- if or (not (kindIs "string" $registry)) (not (regexMatch "^([A-Za-z0-9-]+[.][A-Za-z0-9.-]+(:[0-9]+)?|[A-Za-z0-9.-]+:[0-9]+|localhost)(/[a-z0-9._-]+)*/?$" (trim $registry))) }}
 {{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d] must be a registry host (with a dot or a port, or localhost), optionally with a namespace path, got '%v'" $i $registry) }}
 {{- end }}
+{{- /* only Enforce refuses it: Audit must never break a deploy, and an Audit list may still hold such an entry while
+it is being narrowed (test-2: docker.io for the lkv weclapp adapter); NOTES.txt names it in Audit */ -}}
+{{- if and (eq $mode "Enforce") (include "workload-allow-list.public-registry" $registry) }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is a public registry where anyone publishes; mode Enforce needs a namespace path, e.g. docker.io/meshmakers" $i $registry) }}
+{{- end }}
 {{- $key := trimSuffix "/" (lower (trim $registry)) }}
 {{- if hasKey $seen $key }}
 {{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is listed twice" $i $registry) }}
@@ -1112,34 +1120,40 @@ any other entry, so the render refuses it instead */ -}}
 {{ printf "- name: OCTO_WORKLOADALLOWLIST__IMAGEREGISTRIES__%d" $i }}
   value: {{ trim $registry | quote }}
 {{- end }}
+{{- /* clusterScopedCharts is the operator's list (AB#10274 piece C, octo-mesh-communication-operator chart): the same
+values file feeds both releases, so it is accepted and checked here, but never rendered for the controller */ -}}
+{{- range $name := list "clusterSecretCharts" "clusterScopedCharts" }}
 {{- $seen = dict }}
-{{- range $i, $chart := $lists.clusterSecretCharts }}
+{{- range $i, $chart := get $lists $name }}
 {{- if not (kindIs "map" $chart) }}
-{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d] must be a map with repositoryUrl and chartName, got '%v'" $i $chart) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d] must be a map with repositoryUrl and chartName, got '%v'" $name $i $chart) }}
 {{- end }}
 {{- range $k, $_ := $chart }}
 {{- if not (has $k (list "repositoryUrl" "chartName")) }}
-{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d].%s is not a known value: known are repositoryUrl and chartName" $i $k) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].%s is not a known value: known are repositoryUrl and chartName" $name $i $k) }}
 {{- end }}
 {{- end }}
 {{- range $f := list "repositoryUrl" "chartName" }}
 {{- $v := get $chart $f }}
 {{- if or (not (kindIs "string" $v)) (eq (trim $v) "") }}
-{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d].%s must be a non-empty string, got '%v'" $i $f $v) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].%s must be a non-empty string, got '%v'" $name $i $f $v) }}
 {{- end }}
 {{- end }}
 {{- if not (regexMatch $urlPattern (trim $chart.repositoryUrl)) }}
-{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d].repositoryUrl must be an absolute URL without user info, query or fragment, got '%v'" $i $chart.repositoryUrl) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].repositoryUrl must be an absolute URL with https, without user info, query or fragment, got '%v'" $name $i $chart.repositoryUrl) }}
 {{- end }}
 {{- $key := printf "%s|%s" (trimSuffix "/" (lower (trim $chart.repositoryUrl))) (trim $chart.chartName) }}
 {{- if hasKey $seen $key }}
-{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d]: chart '%s' of '%s' is listed twice" $i $chart.chartName $chart.repositoryUrl) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d]: chart '%s' of '%s' is listed twice" $name $i $chart.chartName $chart.repositoryUrl) }}
 {{- end }}
 {{- $_ := set $seen $key true }}
+{{- if eq $name "clusterSecretCharts" }}
 {{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSECRETCHARTS__%d__REPOSITORYURL" $i }}
   value: {{ trim $chart.repositoryUrl | quote }}
 {{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSECRETCHARTS__%d__CHARTNAME" $i }}
   value: {{ trim $chart.chartName | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -1184,4 +1198,16 @@ output discarded, so an invalid value fails the render also when the asset repos
   value: {{ $maxTimeMs | int64 | quote }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{- define "workload-allow-list.public-registry" -}}
+{{- /* AB#10274: prints "true" for a public registry where anyone publishes, bare (no namespace path), with or without
+a port, and ttl.sh with any path (anonymous push to every name); prints nothing otherwise. A deny list, so not
+exhaustive. Shared by the allow-list checks and NOTES.txt of this chart. */ -}}
+{{- $bare := trimSuffix "/" (lower (trim (toString .))) }}
+{{- $pubHost := regexReplaceAll ":[0-9]+$" $bare "" }}
+{{- $host := regexReplaceAll ":[0-9]+$" (first (splitList "/" $bare)) "" }}
+{{- if or (eq $host "ttl.sh") (and (not (contains "/" $bare)) (or (has $pubHost (list "docker.io" "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" "ghcr.io" "docker.pkg.github.com" "quay.io" "gcr.io" "public.ecr.aws" "registry.gitlab.com" "codeberg.org" "gitea.com")) (hasSuffix ".gcr.io" $pubHost) (hasSuffix ".pkg.dev" $pubHost))) -}}
+true
+{{- end -}}
 {{- end }}
