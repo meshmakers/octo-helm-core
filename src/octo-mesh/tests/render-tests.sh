@@ -768,6 +768,13 @@ renders_fail "duplicate cluster secret chart fails"            "clusterSecretCha
 renders_fail "helm repository with port above 65535 fails"     "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:65536/charts'
 renders_fail "misspelled workload part fails the render"        "services.communication.worklodAllowList is not a known value" render --set services.communication.worklodAllowList.mode=Enforce
 renders_fail "other allowList-suffixed section fails"           "services.communication.helmAllowList is not a known value" render --set services.communication.helmAllowList.mode=Enforce
+check "a prefixed allowlist annotation still renders"           bash -c 'helm template t "$0" -f "$1" --set-string "ingress.annotations.haproxy\.org/allowlist=10.0.0.0/8" >/dev/null' "$CHART" "$VALUES"
+check "an allowlist ingress annotation still renders"          bash -c 'helm template t "$0" -f "$1" --set-string "ingress.annotations.nginx\.ingress\.kubernetes\.io/allowlist-source-range=10.0.0.0/8" >/dev/null' "$CHART" "$VALUES"
+OUT="$(render --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:65535/charts')"
+check "repository with port 65535 renders"                     test "$(grep -A1 "name: ${WA}HELMREPOSITORIES__0\$" <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://example.test:65535/charts"'
+OUT="$(render --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:8443/charts')"
+check "repository with numeric port renders"                   test "$(grep -A1 "name: ${WA}HELMREPOSITORIES__0\$" <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://example.test:8443/charts"'
+rm -f "$WAV"
 
 # 30. AB#10274 piece C: the communication operator reads the SAME workload allow-list values as the controller
 #     (services.communication.workloadAllowList, OCTO_WORKLOADALLOWLIST__*), so one values file per cluster feeds both
@@ -792,7 +799,9 @@ renders_fail "operator: Enforce without helm repository fails" "mode Enforce nee
 renders_fail "operator: unknown key fails the render"          "services.communication.workloadAllowList.helmRepository is not a known value" op --set 'services.communication.workloadAllowList.helmRepository=x'
 renders_fail "operator: misspelled section fails the render"   "services.communication.workloadAllowlists is not a known value" op --set services.communication.workloadAllowlists.mode=Enforce
 renders_fail "operator: section at the root fails"             "workloadAllowList is not a known value" op --set workloadAllowList.mode=Enforce
-renders_fail "operator: another services key fails"            "services.assetRepository is not a known value" op --set services.assetRepository.workloadAllowList.mode=Enforce
+renders_fail "operator: section on another service fails"     "services.assetRepository.workloadAllowList is not a known value" op --set services.assetRepository.workloadAllowList.mode=Enforce
+renders_fail "operator: another services key fails"            "services.assetRepository is not a known value" op --set services.assetRepository.deploy=true
+renders_fail "operator: another communication key fails"       "services.communication.hubAuthorization is not a known value" op --set services.communication.hubAuthorization.adapterMode=Enforce
 renders_fail "operator: registry without host fails"           "imageRegistries[0] must be a registry host" op --set 'services.communication.workloadAllowList.imageRegistries[0]=meshmakers'
 renders_fail "operator: helm repository with user info fails"  "helmRepositories[0] must be an absolute URL" op --set 'services.communication.workloadAllowList.helmRepositories[0]=https://u:p@example.test/charts'
 renders_fail "operator: duplicate registry fails"              "is listed twice" op --set 'services.communication.workloadAllowList.imageRegistries={docker.io/meshmakers,docker.io/meshmakers/}'
@@ -801,14 +810,16 @@ renders_fail "operator: cluster-scoped chart unknown key fails" "clusterScopedCh
 renders_fail "operator: duplicate cluster-scoped chart fails"  "is listed twice" op --set 'services.communication.workloadAllowList.clusterScopedCharts[0].repositoryUrl=https://example.test/c' --set 'services.communication.workloadAllowList.clusterScopedCharts[0].chartName=a' --set 'services.communication.workloadAllowList.clusterScopedCharts[1].repositoryUrl=https://EXAMPLE.test/c/' --set 'services.communication.workloadAllowList.clusterScopedCharts[1].chartName=a'
 renders_fail "operator: cluster secret chart is still checked" "clusterSecretCharts[0].chartName must be a non-empty string" op --set 'services.communication.workloadAllowList.clusterSecretCharts[0].repositoryUrl=https://example.test/c'
 renders_fail "operator: workloadAllowList false fails"         "services.communication.workloadAllowList must be a map, got 'false'" op --set services.communication.workloadAllowList=false
+renders_fail "operator: section under another root key fails"  "service.communication.workloadAllowList is not a known value" op --set service.communication.workloadAllowList.mode=Enforce
+renders_fail "operator: section under operator fails"          "operator.workloadAllowList is not a known value" op --set operator.workloadAllowList.mode=Enforce
+renders_fail "operator: mis-cased services fails"              "Services.communication.workloadAllowList is not a known value" op --set Services.communication.workloadAllowList.mode=Enforce
+renders_fail "operator: other AllowList root key fails"        "helmAllowList is not a known value" op --set helmAllowList.mode=Enforce
+renders_fail "operator: list as text fails"                    "services.communication.workloadAllowList.imageRegistries must be a list" op --set 'services.communication.workloadAllowList.imageRegistries=docker.io'
+renders_fail "operator: services as text fails"                "services must be a map" op --set services=x
+renders_fail "operator: services.communication as text fails"  "services.communication must be a map" op --set services.communication=x
+renders_fail "operator: Enforce without image registry fails"  "mode Enforce needs at least one entry in imageRegistries" op --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/c'
+check "operator: a prefixed allowlist annotation key still renders" bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set-string "podAnnotations.haproxy\.org/allowlist=10.0.0.0/8" >/dev/null' "$TMP/octo-mesh-communication-operator"
 rm -f "$WAC"
-check "a prefixed allowlist annotation still renders"           bash -c 'helm template t "$0" -f "$1" --set-string "ingress.annotations.haproxy\.org/allowlist=10.0.0.0/8" >/dev/null' "$CHART" "$VALUES"
-check "an allowlist ingress annotation still renders"          bash -c 'helm template t "$0" -f "$1" --set-string "ingress.annotations.nginx\.ingress\.kubernetes\.io/allowlist-source-range=10.0.0.0/8" >/dev/null' "$CHART" "$VALUES"
-OUT="$(render --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:65535/charts')"
-check "repository with port 65535 renders"                     test "$(grep -A1 "name: ${WA}HELMREPOSITORIES__0\$" <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://example.test:65535/charts"'
-OUT="$(render --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:8443/charts')"
-check "repository with numeric port renders"                   test "$(grep -A1 "name: ${WA}HELMREPOSITORIES__0\$" <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://example.test:8443/charts"'
-rm -f "$WAV"
 
 # AB#10170: services.studio.adoBaseUrl -> ADO_BASE_URL on the studio only, omitted when empty, https URL only
 ST=(--set services.studio.deploy=true --set services.studio.publicUri=https://studio.example.test)

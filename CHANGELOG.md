@@ -9,8 +9,10 @@
   (for example `clusters/<cluster>/values-workload-allow-list.yaml`, passed to both CD runs as an extra values file)
   drives the controller's check of the values and the operator's check of the rendered manifest. New key
   `clusterScopedCharts` ([{repositoryUrl, chartName}]): the charts whose manifest may contain cluster-scoped objects.
-  `clusterSecretCharts` is checked but not rendered on the operator. Same render failures as the octo-mesh chart, plus
-  any other key under `services` or `services.communication`, and an allow-list-like key at the top level. Needs an
+  `clusterSecretCharts` is checked but not rendered on the operator. The render fails like the octo-mesh chart's (unknown
+  key, wrong shape, duplicate, invalid mode, Enforce without a Helm repository, an allow-list-like key anywhere else in
+  the values tree), and also on Enforce without an image registry and on any other key under `services` or
+  `services.communication`. Needs an
   operator with AB#10274 piece C; an older operator ignores the variables. Unset renders `Audit` and changes nothing.
 - **octo-mesh: `services.communication.workloadAllowList.clusterScopedCharts`** is accepted and checked like
   `clusterSecretCharts`, but not rendered for the controller (it is the operator's list), so the shared file renders in

@@ -240,16 +240,12 @@ __CLUSTERSCOPEDCHARTS__<i>__REPOSITORYURL / __CHARTNAME (the operator host strip
 is the controller's: checked like the octo-mesh chart does, never rendered here. Fails the render on: an unknown key,
 a mode other than Audit or Enforce (a boolean, number or map included), an entry that is not a non-empty string or has
 the wrong shape, a repository that is not an absolute URL, a registry that does not start with a registry host, a
-duplicate, and mode Enforce without a Helm repository. Also fails on any other key under services or
-services.communication, and on an allow-list-like key anywhere else at the top level, so a misspelled section cannot
-leave the operator in Audit unnoticed.
+duplicate, and mode Enforce without a Helm repository or without an image registry (either would refuse every
+workload). Also fails on any other key under services or services.communication, and on an allow-list-like key
+anywhere else in the values tree (octoMeshCommunicationOperator.allow-list-key-scan), so a misplaced or misspelled
+section cannot leave the operator in Audit unnoticed.
 */ -}}
-{{- range $k, $_ := .Values }}
-{{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (ne $k "services") (or (regexMatch "workloads?allow" $norm) (regexMatch "allowlists?$" $norm)) }}
-{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" $k) }}
-{{- end }}
-{{- end }}
+{{- include "octoMeshCommunicationOperator.allow-list-key-scan" (dict "node" .Values "path" "") }}
 {{- $services := .Values.services }}
 {{- if kindIs "invalid" $services }}
 {{- $services = dict }}
@@ -306,6 +302,9 @@ leave the operator in Audit unnoticed.
 {{- end }}
 {{- if and (eq $mode "Enforce") (eq (len $lists.helmRepositories) 0) }}
 {{- fail "services.communication.workloadAllowList.mode Enforce needs at least one entry in helmRepositories: without it every workload deploy is refused" }}
+{{- end }}
+{{- if and (eq $mode "Enforce") (eq (len $lists.imageRegistries) 0) }}
+{{- fail "services.communication.workloadAllowList.mode Enforce needs at least one entry in imageRegistries: without it the operator refuses every workload with an image" }}
 {{- end }}
 - name: OCTO_WORKLOADALLOWLIST__MODE
   value: {{ $mode | quote }}
@@ -368,6 +367,34 @@ leave the operator in Audit unnoticed.
 {{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSCOPEDCHARTS__%d__CHARTNAME" $i }}
   value: {{ trim $chart.chartName | quote }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octoMeshCommunicationOperator.allow-list-key-scan" -}}
+{{- /*
+AB#10274 piece C: walks the whole values tree (maps and lists) and fails on any allow-list-like key - "workload allow"
+anywhere in the name, or a name ending in "allowlist(s)" that contains no "/" (prefixed annotation and label keys such
+as nginx.ingress.kubernetes.io/allowlist-source-range stay legal) - whose path is not
+services.communication.workloadAllowList. Same rule as the octo-mesh chart's gate-key scan, so a misplaced
+(service.communication.workloadAllowList, operator.workloadAllowList) or mis-cased (Services...) section fails here
+too. Called with (dict "node" .Values "path" ""); renders nothing.
+*/ -}}
+{{- $path := .path }}
+{{- if kindIs "map" .node }}
+{{- range $k, $v := .node }}
+{{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
+{{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
+{{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
+{{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
+{{- if and $allowKey (ne $full "services.communication.workloadAllowList") }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" $full) }}
+{{- end }}
+{{- include "octoMeshCommunicationOperator.allow-list-key-scan" (dict "node" $v "path" $full) }}
+{{- end }}
+{{- else if kindIs "slice" .node }}
+{{- range $i, $v := .node }}
+{{- include "octoMeshCommunicationOperator.allow-list-key-scan" (dict "node" $v "path" (printf "%s[%d]" $path $i)) }}
 {{- end }}
 {{- end }}
 {{- end }}
