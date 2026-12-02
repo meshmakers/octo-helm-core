@@ -803,8 +803,8 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|workloadallow" $norm) (not (has $full $legal)) }}
-{{- if regexMatch "workloadallow" $norm }}
+{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|workloads?allow|allowlist" $norm) (not (has $full $legal)) }}
+{{- if regexMatch "workloads?allow|allowlist" $norm }}
 {{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
@@ -1070,12 +1070,17 @@ repository (it would refuse every workload). Checked once per render, independen
 {{- end }}
 {{- $_ := set $lists $name $l }}
 {{- end }}
-{{- $mode := $cfg.mode | default "Audit" }}
-{{ include "octo-mesh.tenant-authorization-mode-env" (dict "key" "services.communication.workloadAllowList.mode" "mode" $mode "env" "OCTO_WORKLOADALLOWLIST__MODE" "allowed" (list "Audit" "Enforce")) }}
+{{- /* the raw value goes to the shared helper, so false, 0 or a map fail instead of becoming Audit */ -}}
+{{ include "octo-mesh.tenant-authorization-mode-env" (dict "key" "services.communication.workloadAllowList.mode" "mode" $cfg.mode "default" "Audit" "env" "OCTO_WORKLOADALLOWLIST__MODE" "allowed" (list "Audit" "Enforce")) }}
+{{- $mode := "Audit" }}
+{{- if and (kindIs "string" $cfg.mode) (ne $cfg.mode "") }}
+{{- $mode = $cfg.mode }}
+{{- end }}
 {{- if and (eq $mode "Enforce") (eq (len $lists.helmRepositories) 0) }}
 {{- fail "services.communication.workloadAllowList.mode Enforce needs at least one entry in helmRepositories: without it every workload deploy is refused" }}
 {{- end }}
-{{- $urlPattern := "^[A-Za-z][A-Za-z0-9+.-]*://[^/@?#[:space:]]+(/[^?#[:space:]]*)?$" }}
+{{- /* host: letters, digits, dots and dashes, optional numeric port; the controller drops any other entry */ -}}
+{{- $urlPattern := "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[^?#[:space:]]*)?$" }}
 {{- $seen := dict }}
 {{- range $i, $url := $lists.helmRepositories }}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch $urlPattern (trim $url))) }}

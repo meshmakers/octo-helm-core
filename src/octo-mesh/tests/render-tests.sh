@@ -755,6 +755,18 @@ renders_fail "workloadAllowList false fails"                   "services.communi
 renders_fail "misspelled section fails the render"             "services.communication.workloadAllowlists is not a known value" render --set services.communication.workloadAllowlists.mode=Enforce
 renders_fail "section at the root fails"                       "workloadAllowList is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" render --set workloadAllowList.mode=Enforce
 renders_fail "section on another service fails"                "services.assetRepository.workloadAllowList is not a known value" render --set services.assetRepository.workloadAllowList.mode=Enforce
+renders_fail "plural section name fails the render"            "services.communication.workloadsAllowList is not a known value" render --set services.communication.workloadsAllowList.mode=Enforce
+renders_fail "bare allowList section fails the render"         "services.communication.allowList is not a known value" render --set services.communication.allowList.mode=Enforce
+renders_fail "section inside a list fails the render"          "is not a known value: the workload allow-list" render --set 'services.communication.extra[0].workloadAllowList.mode=Enforce'
+renders_fail "mode false fails instead of becoming Audit"      "services.communication.workloadAllowList.mode must be Audit or Enforce, got 'false'" render --set services.communication.workloadAllowList.mode=false
+renders_fail "mode 0 fails instead of becoming Audit"          "services.communication.workloadAllowList.mode must be Audit or Enforce, got '0'" render --set services.communication.workloadAllowList.mode=0
+renders_fail "helm repository with fragment fails"             "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/charts#x'
+renders_fail "helm repository with bad port fails"             "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:8443x/charts'
+renders_fail "helm repository with empty host fails"           "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://:443/charts'
+renders_fail "numeric registry entry fails"                    "imageRegistries[0] must be a registry host" render --set 'services.communication.workloadAllowList.imageRegistries={123}'
+renders_fail "duplicate cluster secret chart fails"            "clusterSecretCharts[1]: chart 'a' of 'https://EXAMPLE.test/c/' is listed twice" render --set 'services.communication.workloadAllowList.clusterSecretCharts[0].repositoryUrl=https://example.test/c' --set 'services.communication.workloadAllowList.clusterSecretCharts[0].chartName=a' --set 'services.communication.workloadAllowList.clusterSecretCharts[1].repositoryUrl=https://EXAMPLE.test/c/' --set 'services.communication.workloadAllowList.clusterSecretCharts[1].chartName=a'
+OUT="$(render --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:8443/charts')"
+check "repository with numeric port renders"                   test "$(grep -A1 "name: ${WA}HELMREPOSITORIES__0\$" <<<"$OUT" | grep -o 'value: ".*"')" = 'value: "https://example.test:8443/charts"'
 rm -f "$WAV"
 
 # AB#10170: services.studio.adoBaseUrl -> ADO_BASE_URL on the studio only, omitted when empty, https URL only
