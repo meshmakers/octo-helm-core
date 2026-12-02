@@ -1,3 +1,13 @@
 Thanks for installing OctoMesh!
 
 Goto {{.Values.services.identity.publicUri}} to create a user!
+{{- $wal := ((((.Values.services | default dict).communication | default dict).workloadAllowList) | default dict) }}
+{{- if kindIs "map" $wal }}
+{{- range $r := ($wal.imageRegistries | default list) }}
+{{- if include "workload-allow-list.public-registry" $r }}
+WARNING (AB#10274): services.communication.workloadAllowList.imageRegistries names the public registry '{{ $r }}'
+without a namespace path, so every image anyone publishes there passes. Allowed in mode Audit; narrow it (for example
+docker.io/<organisation>) before switching to Enforce, which refuses it.
+{{- end }}
+{{- end }}
+{{- end }}

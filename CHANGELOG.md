@@ -12,8 +12,9 @@
   `clusterSecretCharts` is checked but not rendered on the operator. The render fails like the octo-mesh chart's (unknown
   key, wrong shape, duplicate, invalid mode, Enforce without a Helm repository, an allow-list-like key anywhere else in
   the values tree), and also on Enforce without an image registry and on any other key under `services` or
-  `services.communication`. Both charts accept only https Helm repositories and refuse a public registry where anyone
-  publishes (docker.io, ghcr.io, quay.io, *gcr.io, *.pkg.dev, public.ecr.aws, registry.gitlab.com; with or without a port) without a namespace path. Needs an
+  `services.communication`. Both charts accept only https Helm repositories and, in mode Enforce, refuse a public registry where anyone
+  publishes (docker.io, ghcr.io, quay.io, gcr.io and *.gcr.io, *.pkg.dev, public.ecr.aws, registry.gitlab.com, codeberg.org, gitea.com; with or without a port; ttl.sh even with a path; a deny list, not exhaustive) without a namespace path; in Audit such an entry renders and NOTES.txt
+  warns, so an Audit list being narrowed (test-2: `docker.io`) never breaks a deploy. Needs an
   operator with AB#10274 piece C; an older operator ignores the variables. Unset renders `Audit` and changes nothing.
 - **octo-mesh: `services.communication.workloadAllowList.clusterScopedCharts`** is accepted and checked like
   `clusterSecretCharts`, but not rendered for the controller (it is the operator's list), so the shared file renders in

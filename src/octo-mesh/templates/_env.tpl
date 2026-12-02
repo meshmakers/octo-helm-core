@@ -1107,11 +1107,10 @@ matches the list */ -}}
 {{- if or (not (kindIs "string" $registry)) (not (regexMatch "^([A-Za-z0-9-]+[.][A-Za-z0-9.-]+(:[0-9]+)?|[A-Za-z0-9.-]+:[0-9]+|localhost)(/[a-z0-9._-]+)*/?$" (trim $registry))) }}
 {{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d] must be a registry host (with a dot or a port, or localhost), optionally with a namespace path, got '%v'" $i $registry) }}
 {{- end }}
-{{- /* a public registry where anyone publishes, bare (no namespace path), with or without a port */ -}}
-{{- $bare := trimSuffix "/" (lower (trim $registry)) }}
-{{- $pubHost := regexReplaceAll ":[0-9]+$" $bare "" }}
-{{- if and (not (contains "/" $bare)) (or (has $pubHost (list "docker.io" "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" "ghcr.io" "quay.io" "gcr.io" "public.ecr.aws" "registry.gitlab.com")) (hasSuffix ".gcr.io" $pubHost) (hasSuffix ".pkg.dev" $pubHost)) }}
-{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is a public registry where anyone publishes; name a namespace path, e.g. docker.io/meshmakers" $i $registry) }}
+{{- /* only Enforce refuses it: Audit must never break a deploy, and an Audit list may still hold such an entry while
+it is being narrowed (test-2: docker.io for the lkv weclapp adapter); NOTES.txt names it in Audit */ -}}
+{{- if and (eq $mode "Enforce") (include "workload-allow-list.public-registry" $registry) }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is a public registry where anyone publishes; mode Enforce needs a namespace path, e.g. docker.io/meshmakers" $i $registry) }}
 {{- end }}
 {{- $key := trimSuffix "/" (lower (trim $registry)) }}
 {{- if hasKey $seen $key }}
@@ -1199,4 +1198,16 @@ output discarded, so an invalid value fails the render also when the asset repos
   value: {{ $maxTimeMs | int64 | quote }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{- define "workload-allow-list.public-registry" -}}
+{{- /* AB#10274: prints "true" for a public registry where anyone publishes, bare (no namespace path), with or without
+a port, and ttl.sh with any path (anonymous push to every name); prints nothing otherwise. A deny list, so not
+exhaustive. Shared by the allow-list checks and NOTES.txt of this chart. */ -}}
+{{- $bare := trimSuffix "/" (lower (trim (toString .))) }}
+{{- $pubHost := regexReplaceAll ":[0-9]+$" $bare "" }}
+{{- $host := regexReplaceAll ":[0-9]+$" (first (splitList "/" $bare)) "" }}
+{{- if or (eq $host "ttl.sh") (and (not (contains "/" $bare)) (or (has $pubHost (list "docker.io" "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" "ghcr.io" "docker.pkg.github.com" "quay.io" "gcr.io" "public.ecr.aws" "registry.gitlab.com" "codeberg.org" "gitea.com")) (hasSuffix ".gcr.io" $pubHost) (hasSuffix ".pkg.dev" $pubHost))) -}}
+true
+{{- end -}}
 {{- end }}
