@@ -819,6 +819,17 @@ renders_fail "operator: services as text fails"                "services must be
 renders_fail "operator: services.communication as text fails"  "services.communication must be a map" op --set services.communication=x
 renders_fail "operator: Enforce without image registry fails"  "mode Enforce needs at least one entry in imageRegistries" op --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/c'
 check "operator: a prefixed allowlist annotation key still renders" bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set-string "podAnnotations.haproxy\.org/allowlist=10.0.0.0/8" >/dev/null' "$TMP/octo-mesh-communication-operator"
+renders_fail "operator: http helm repository fails"            "helmRepositories[0] must be an absolute URL with https" op --set 'services.communication.workloadAllowList.helmRepositories[0]=http://example.test/charts'
+renders_fail "octo-mesh: http helm repository fails"           "helmRepositories[0] must be an absolute URL with https" render --set 'services.communication.workloadAllowList.helmRepositories[0]=http://example.test/charts'
+renders_fail "operator: oci or other scheme fails"             "helmRepositories[0] must be an absolute URL with https" op --set 'services.communication.workloadAllowList.helmRepositories[0]=oci://example.test/charts'
+renders_fail "operator: cluster-scoped chart over http fails"  "clusterScopedCharts[0].repositoryUrl must be an absolute URL with https" op --set 'services.communication.workloadAllowList.clusterScopedCharts[0].repositoryUrl=http://example.test/c' --set 'services.communication.workloadAllowList.clusterScopedCharts[0].chartName=a'
+renders_fail "operator: helm repository with query fails"      "helmRepositories[0] must be an absolute URL with https" op --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/charts?x=1'
+renders_fail "operator: helm repository with fragment fails"   "helmRepositories[0] must be an absolute URL with https" op --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/charts#x'
+renders_fail "operator: bare docker.io registry fails"         "'docker.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=docker.io'
+renders_fail "operator: bare ghcr.io registry fails"           "'GHCR.io/' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=GHCR.io/'
+renders_fail "octo-mesh: bare quay.io registry fails"          "'quay.io' is a public registry" render --set 'services.communication.workloadAllowList.imageRegistries[0]=quay.io'
+check "operator: a public registry with a namespace path renders" bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set "services.communication.workloadAllowList.imageRegistries[0]=ghcr.io/meshmakers" >/dev/null' "$TMP/octo-mesh-communication-operator"
+check "operator: an allow-list env name is rendered exactly once" test "$(op -f "$WAC" | grep -c "name: ${WA}MODE")" = 1
 rm -f "$WAC"
 
 # AB#10170: services.studio.adoBaseUrl -> ADO_BASE_URL on the studio only, omitted when empty, https URL only

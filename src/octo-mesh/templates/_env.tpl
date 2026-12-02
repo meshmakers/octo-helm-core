@@ -1086,11 +1086,13 @@ repository (it would refuse every workload). Checked once per render, independen
 {{- /* host: a DNS name (letters, digits, dots, dashes; no IPv6 literal), optional port 0-65535; the controller drops
 any other entry, so the render refuses it instead */ -}}
 {{- $port := "([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])" }}
-{{- $urlPattern := printf "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
+{{- /* AB#10274 (Tyr): https only - a plain-http repository lets an on-path attacker swap the chart while its URL still
+matches the list */ -}}
+{{- $urlPattern := printf "^[Hh][Tt][Tt][Pp][Ss]://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
 {{- $seen := dict }}
 {{- range $i, $url := $lists.helmRepositories }}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch $urlPattern (trim $url))) }}
-{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d] must be an absolute URL without user info, query or fragment, got '%v'" $i $url) }}
+{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d] must be an absolute URL with https, without user info, query or fragment, got '%v'" $i $url) }}
 {{- end }}
 {{- $key := trimSuffix "/" (lower (trim $url)) }}
 {{- if hasKey $seen $key }}
@@ -1104,6 +1106,9 @@ any other entry, so the render refuses it instead */ -}}
 {{- range $i, $registry := $lists.imageRegistries }}
 {{- if or (not (kindIs "string" $registry)) (not (regexMatch "^([A-Za-z0-9-]+[.][A-Za-z0-9.-]+(:[0-9]+)?|[A-Za-z0-9.-]+:[0-9]+|localhost)(/[a-z0-9._-]+)*/?$" (trim $registry))) }}
 {{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d] must be a registry host (with a dot or a port, or localhost), optionally with a namespace path, got '%v'" $i $registry) }}
+{{- end }}
+{{- if has (trimSuffix "/" (lower (trim $registry))) (list "docker.io" "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" "ghcr.io" "quay.io" "gcr.io" "public.ecr.aws") }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is a public registry where anyone publishes; name a namespace path, e.g. docker.io/meshmakers" $i $registry) }}
 {{- end }}
 {{- $key := trimSuffix "/" (lower (trim $registry)) }}
 {{- if hasKey $seen $key }}
@@ -1133,7 +1138,7 @@ values file feeds both releases, so it is accepted and checked here, but never r
 {{- end }}
 {{- end }}
 {{- if not (regexMatch $urlPattern (trim $chart.repositoryUrl)) }}
-{{- fail (printf "services.communication.workloadAllowList.%s[%d].repositoryUrl must be an absolute URL without user info, query or fragment, got '%v'" $name $i $chart.repositoryUrl) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].repositoryUrl must be an absolute URL with https, without user info, query or fragment, got '%v'" $name $i $chart.repositoryUrl) }}
 {{- end }}
 {{- $key := printf "%s|%s" (trimSuffix "/" (lower (trim $chart.repositoryUrl))) (trim $chart.chartName) }}
 {{- if hasKey $seen $key }}

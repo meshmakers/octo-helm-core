@@ -843,11 +843,13 @@ services:
     #   mode                - Audit (default): nothing is refused, every deploy an enforcing run would refuse is logged
     #                         as a warning "Workload allow-list (Audit)" naming the rule (the inventory); Enforce:
     #                         refused with an error naming the rule. Roll back = Audit + CD run.
-    #   helmRepositories    - Helm repository URLs a workload chart may come from, e.g.
+    #   helmRepositories    - https Helm repository URLs a workload chart may come from, e.g.
     #                         https://meshmakers.github.io/charts (DNS host, no IPv6 literal, port up to 65535, no user
     #                         info, query or fragment). At least one with Enforce.
     #   imageRegistries     - registries or registry/namespace prefixes a workload's ValuesYaml / Values[] may name
-    #                         for an image, e.g. docker.io/meshmakers or docker.mm.cloud.
+    #                         for an image, e.g. docker.io/meshmakers or docker.mm.cloud. A public registry where anyone
+    #                         publishes (docker.io, ghcr.io, quay.io, gcr.io, public.ecr.aws) needs a namespace path. The
+    #                         operator chart also needs at least one entry with Enforce.
     #   clusterSecretCharts - [{repositoryUrl, chartName}]: the charts whose workloads may receive the cluster's shared
     #                         data-store credentials (ReceivesClusterSecrets).
     #   clusterScopedCharts - [{repositoryUrl, chartName}]: read by the communication operator (piece C, its chart reads

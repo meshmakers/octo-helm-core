@@ -440,14 +440,17 @@ affinity: {}
 #   mode                - Audit (default): nothing is refused, every deploy an enforcing run would refuse is logged as a
 #                         warning "Workload allow-list (Audit)" naming the rule; Enforce: refused, the workload status
 #                         names the rule. Roll back = Audit + CD run.
-#   helmRepositories    - Helm repository URLs a workload chart may come from. At least one with Enforce.
+#   helmRepositories    - https Helm repository URLs a workload chart may come from. At least one with Enforce.
 #   imageRegistries     - registries or registry/namespace prefixes every rendered image must lie under, e.g.
-#                         docker.io/meshmakers. At least one with Enforce.
+#                         docker.io/meshmakers. At least one with Enforce. A public registry where anyone publishes
+#                         (docker.io, ghcr.io, quay.io, gcr.io, public.ecr.aws) needs a namespace path.
 #   clusterSecretCharts - the controller's list (ReceivesClusterSecrets); checked here, not used by the operator.
 #   clusterScopedCharts - [{repositoryUrl, chartName}]: the charts whose manifest may contain cluster-scoped objects
 #                         (ClusterRole, CRD, Namespace, webhook configurations, ...). Empty: none may.
 # Any other key under services, an allow-list-like key anywhere else, a wrong shape, a duplicate, or Enforce without
 # a Helm repository or an image registry fails the render.
+# Needs an operator image with AB#10274 piece C (octo-communication-operator PR #51): an older operator ignores these
+# variables, so Enforce on such a cluster enforces nothing. Roll the operator out before switching to Enforce.
 services:
   communication:
     workloadAllowList:
