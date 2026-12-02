@@ -175,8 +175,13 @@ renders_fail "assetRepositoryServiceUri http to a host ending in .svc.cluster.lo
 renders_fail "assetRepositoryServiceUri http to a dotted IPv4 address fails" "must use https unless the host is cluster-internal" op --set operator.assetRepositoryServiceUri=http://203.0.113.7/
 renders_fail "assetRepositoryServiceUri http to an integer IPv4 literal fails" "must use https unless the host is cluster-internal" op --set-string operator.assetRepositoryServiceUri=http://3405803783/
 renders_fail "assetRepositoryServiceUri http to a hex IPv4 literal fails" "must use https unless the host is cluster-internal" op --set-string operator.assetRepositoryServiceUri=http://0xcb007107/
-renders_fail "assetRepositoryServiceUri http to an IPv6 literal fails" "must use https unless the host is cluster-internal" op --set-string 'operator.assetRepositoryServiceUri=http://[fd00::1]/'
-renders_fail "assetRepositoryServiceUri http with a non-numeric port fails" "must use https unless the host is cluster-internal" op --set-string 'operator.assetRepositoryServiceUri=http://svc-name:x/'
+renders_fail "assetRepositoryServiceUri http to an IPv6 literal fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=http://[fd00::1]/'
+renders_fail "assetRepositoryServiceUri http with a non-numeric port fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=http://svc-name:x/'
+renders_fail "assetRepositoryServiceUri https with a backslash in the host fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://evil\\example.com/'
+renders_fail "assetRepositoryServiceUri https with an empty host and a port fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://:443/'
+renders_fail "assetRepositoryServiceUri https with a control character in the host fails" "must be an absolute http(s) URL" op --set-string "operator.assetRepositoryServiceUri=https://evil$(printf '\x01').example.com/"
+renders_fail "assetRepositoryServiceUri https with a percent-encoded host fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://evil%2eexample.com/'
+renders_fail "assetRepositoryServiceUri https with a non-numeric port fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://assets.example.com:x/'
 ERR="$(op --set operator.assetRepositoryServiceUri=http://leak-check-9563.example.com/ 2>&1 >/dev/null || true)"
 check "assetRepositoryServiceUri http to a public host: the error does not print the value" bash -c "grep -q 'value not shown' <<<\"\$1\" && ! grep -q 'leak-check-9563' <<<\"\$1\"" _ "$ERR"
 check "assetRepositoryServiceUri http to <svc>.<ns>.svc renders" op --set operator.assetRepositoryServiceUri=http://svc-name.ns.svc

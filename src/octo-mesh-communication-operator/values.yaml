@@ -164,7 +164,8 @@ operator:
   # Anything but an absolute http(s) URL without user info, query or fragment fails the render. The adapter sends its
   # service-account token to this URL, so plain http is accepted only for a cluster-internal host (*.svc,
   # *.svc.cluster.local or a bare service name without dots that starts with a letter); a public host (edge clusters)
-  # needs https. The render error never prints the value. Setting or changing the value changes the desired state of
+  # needs https. The host is a name or IPv4 of letters, digits, '.' and '-' with an optional numeric port (no IPv6
+  # literal). The render error never prints the value. Setting or changing the value changes the desired state of
   # every workload on the cluster, so the next reconciliation redeploys each of them once.
   assetRepositoryServiceUri: ""
 

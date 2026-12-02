@@ -28,7 +28,9 @@
   REST call (per adapter; a per-adapter ValueOverride still wins). A value that is not an absolute http(s) URL without
   user info, query or fragment fails the render; plain `http` is accepted only for a cluster-internal host (`*.svc`,
   `*.svc.cluster.local` or a bare service name without dots that starts with a letter), a public host needs `https` because the adapter sends its
-  service-account token to this URL; the render error never prints the value. Needs a communication operator with AB#9563; older operators ignore
+  service-account token to this URL; the host is a host name or IPv4 of letters, digits, `.` and `-`
+  with an optional numeric port (no IPv6 literal, backslash, `%` or control character); the render error never prints
+  the value. Needs a communication operator with AB#9563; older operators ignore
   the variable. Set it per cluster from the cluster's asset repository URL (octo-mesh-deployment values next to
   `communicationControllerUri`, e.g. `http://octo-mesh-asset-rep-services.octo.svc.cluster.local/`; an edge cluster uses
   the central public https URL). Setting or changing the value changes the desired state of every workload on the
