@@ -245,6 +245,8 @@ spec:
               name: {{ $auth.secretName | quote }}
               key: {{ $auth.clientSecretKey | quote }}
         {{- end }}
+        {{- /* AB#10274 piece C: the workload allow-list, same values path and variables as the controller */}}
+        {{- include "octoMeshCommunicationOperator.workload-allow-list-env" . | nindent 8 }}
         {{- if .Values.operator.imageRegistry }}
         - name: OPERATOR__IMAGEREGISTRY
           value: {{ .Values.operator.imageRegistry | quote }}
