@@ -6,8 +6,9 @@
 - **octo-mesh-communication-operator: value `operator.workloadCommandConcurrency`** (default `4`), rendered as
   `OPERATOR__WORKLOADCOMMANDCONCURRENCY`: how many workload commands (helm deploy, undeploy, scale) of different releases
   the operator runs at the same time; commands of one release always run one after the other. `1` runs every command one
-  after the other (the behaviour before AB#10423) and is the per-cluster rollback lever. A whole number >= 1; anything
-  else fails the render. `null` renders nothing and keeps the operator's own default. Needs an operator with AB#10423
+  after the other (the behaviour before AB#10423) and is the per-cluster rollback lever; above 1 one slot is kept for new
+  deployment sites. A whole number from 1 to 64; anything else fails the render. `null` renders nothing and keeps the
+  operator's own default. The default pod spec gains the variable (rendered `4`); changing it restarts the operator pod. Needs an operator with AB#10423
   (meshmakers/octo-communication-operator#54); older operators ignore the variable. Render tests in
   `src/octo-mesh/tests/render-tests.sh` (9a2).
 
