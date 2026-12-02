@@ -6,7 +6,7 @@
 # REST deprecation wave dates (AB#8415), identity password methods switch (AB#8603), tenant-database prefix (AB#8797),
 # identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319),
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
-# runtime query time limit (AB#8897), operator LLM gateway default (AB#8452),
+# runtime query time limit (AB#8897), operator LLM gateway default (AB#8452), operator workload allow-list (AB#10274 C),
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
 # platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
@@ -768,6 +768,40 @@ renders_fail "duplicate cluster secret chart fails"            "clusterSecretCha
 renders_fail "helm repository with port above 65535 fails"     "helmRepositories[0] must be an absolute URL" render --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:65536/charts'
 renders_fail "misspelled workload part fails the render"        "services.communication.worklodAllowList is not a known value" render --set services.communication.worklodAllowList.mode=Enforce
 renders_fail "other allowList-suffixed section fails"           "services.communication.helmAllowList is not a known value" render --set services.communication.helmAllowList.mode=Enforce
+
+# 30. AB#10274 piece C: the communication operator reads the SAME workload allow-list values as the controller
+#     (services.communication.workloadAllowList, OCTO_WORKLOADALLOWLIST__*), so one values file per cluster feeds both
+#     releases; clusterScopedCharts is the operator's, clusterSecretCharts the controller's.
+WAC="$(mktemp)"; printf 'services:\n  communication:\n    workloadAllowList:\n      mode: Enforce\n      helmRepositories: [https://meshmakers.github.io/charts, " https://meshmakers.github.io/apps/ "]\n      imageRegistries: [docker.io/meshmakers, "localhost:5000"]\n      clusterSecretCharts:\n        - repositoryUrl: https://meshmakers.github.io/apps\n          chartName: energy-community\n      clusterScopedCharts:\n        - repositoryUrl: https://meshmakers.github.io/charts\n          chartName: platform-crds\n' >"$WAC"
+OUT="$(op)"
+check "operator: default renders mode Audit"                   test "$(grep -A1 "name: ${WA}MODE" <<<"$OUT" | grep -o 'value: "[A-Za-z]*"')" = 'value: "Audit"'
+check "operator: default renders no list variable"             test "$(grep -c "name: ${WA}" <<<"$OUT")" = 1
+OUT="$(op -f "$WAC")"
+check "operator: Enforce is rendered with its value"           test "$(wav MODE)" = 'value: "Enforce"'
+check "operator: helm repositories are rendered trimmed"       test "$(wav HELMREPOSITORIES__0) $(wav HELMREPOSITORIES__1)" = 'value: "https://meshmakers.github.io/charts" value: "https://meshmakers.github.io/apps/"'
+check "operator: image registries are rendered"                test "$(wav IMAGEREGISTRIES__0) $(wav IMAGEREGISTRIES__1)" = 'value: "docker.io/meshmakers" value: "localhost:5000"'
+check "operator: cluster-scoped chart is rendered"             test "$(wav CLUSTERSCOPEDCHARTS__0__REPOSITORYURL) $(wav CLUSTERSCOPEDCHARTS__0__CHARTNAME)" = 'value: "https://meshmakers.github.io/charts" value: "platform-crds"'
+check "operator: cluster secret charts are not rendered"       test "$(grep -c "CLUSTERSECRETCHARTS" <<<"$OUT")" = 0
+check "operator: no other allow-list variable is rendered"     test "$(grep -c "name: ${WA}" <<<"$OUT")" = 7
+OUT="$(render -f "$WAC")"
+check "octo-mesh: the same file renders, cluster-scoped list not for the controller" test "$(grep -c "CLUSTERSCOPEDCHARTS" <<<"$OUT") $(wav CLUSTERSECRETCHARTS__0__CHARTNAME)" = '0 value: "energy-community"'
+renders_fail "octo-mesh: cluster-scoped chart without name fails" "clusterScopedCharts[0].chartName must be a non-empty string" render --set 'services.communication.workloadAllowList.clusterScopedCharts[0].repositoryUrl=https://example.test/c'
+renders_fail "operator: invalid mode fails the render"         "services.communication.workloadAllowList.mode must be Audit or Enforce, got 'LogOnly'" op --set services.communication.workloadAllowList.mode=LogOnly
+renders_fail "operator: mode false fails instead of Audit"     "services.communication.workloadAllowList.mode must be Audit or Enforce, got 'false'" op --set services.communication.workloadAllowList.mode=false
+renders_fail "operator: Enforce without helm repository fails" "mode Enforce needs at least one entry in helmRepositories" op --set services.communication.workloadAllowList.mode=Enforce
+renders_fail "operator: unknown key fails the render"          "services.communication.workloadAllowList.helmRepository is not a known value" op --set 'services.communication.workloadAllowList.helmRepository=x'
+renders_fail "operator: misspelled section fails the render"   "services.communication.workloadAllowlists is not a known value" op --set services.communication.workloadAllowlists.mode=Enforce
+renders_fail "operator: section at the root fails"             "workloadAllowList is not a known value" op --set workloadAllowList.mode=Enforce
+renders_fail "operator: another services key fails"            "services.assetRepository is not a known value" op --set services.assetRepository.workloadAllowList.mode=Enforce
+renders_fail "operator: registry without host fails"           "imageRegistries[0] must be a registry host" op --set 'services.communication.workloadAllowList.imageRegistries[0]=meshmakers'
+renders_fail "operator: helm repository with user info fails"  "helmRepositories[0] must be an absolute URL" op --set 'services.communication.workloadAllowList.helmRepositories[0]=https://u:p@example.test/charts'
+renders_fail "operator: duplicate registry fails"              "is listed twice" op --set 'services.communication.workloadAllowList.imageRegistries={docker.io/meshmakers,docker.io/meshmakers/}'
+renders_fail "operator: cluster-scoped chart as text fails"    "clusterScopedCharts[0] must be a map" op --set 'services.communication.workloadAllowList.clusterScopedCharts[0]=x'
+renders_fail "operator: cluster-scoped chart unknown key fails" "clusterScopedCharts[0].chart is not a known value" op --set 'services.communication.workloadAllowList.clusterScopedCharts[0].chart=x'
+renders_fail "operator: duplicate cluster-scoped chart fails"  "is listed twice" op --set 'services.communication.workloadAllowList.clusterScopedCharts[0].repositoryUrl=https://example.test/c' --set 'services.communication.workloadAllowList.clusterScopedCharts[0].chartName=a' --set 'services.communication.workloadAllowList.clusterScopedCharts[1].repositoryUrl=https://EXAMPLE.test/c/' --set 'services.communication.workloadAllowList.clusterScopedCharts[1].chartName=a'
+renders_fail "operator: cluster secret chart is still checked" "clusterSecretCharts[0].chartName must be a non-empty string" op --set 'services.communication.workloadAllowList.clusterSecretCharts[0].repositoryUrl=https://example.test/c'
+renders_fail "operator: workloadAllowList false fails"         "services.communication.workloadAllowList must be a map, got 'false'" op --set services.communication.workloadAllowList=false
+rm -f "$WAC"
 check "a prefixed allowlist annotation still renders"           bash -c 'helm template t "$0" -f "$1" --set-string "ingress.annotations.haproxy\.org/allowlist=10.0.0.0/8" >/dev/null' "$CHART" "$VALUES"
 check "an allowlist ingress annotation still renders"          bash -c 'helm template t "$0" -f "$1" --set-string "ingress.annotations.nginx\.ingress\.kubernetes\.io/allowlist-source-range=10.0.0.0/8" >/dev/null' "$CHART" "$VALUES"
 OUT="$(render --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test:65535/charts')"

@@ -227,3 +227,147 @@ degrades to an anonymous hub connection that looks healthy until Enforce is arme
 {{- end -}}
 {{- toJson $result -}}
 {{- end -}}
+
+{{- define "octoMeshCommunicationOperator.workload-allow-list-env" -}}
+{{- /*
+AB#10274 piece C: the operator's own copy of the cluster's workload allow-list (section WorkloadAllowList,
+WorkloadAllowListOptions), read from the SAME value path as the octo-mesh chart, services.communication.workloadAllowList,
+so one values file per cluster drives the controller (pieces B, D) and the operator (piece C). The operator checks the
+Helm repository URL and the rendered manifest of every workload: images against imageRegistries, objects in another
+namespace, and cluster-scoped objects unless the chart is on clusterScopedCharts. Rendered as
+OCTO_WORKLOADALLOWLIST__MODE, __HELMREPOSITORIES__<i>, __IMAGEREGISTRIES__<i> and
+__CLUSTERSCOPEDCHARTS__<i>__REPOSITORYURL / __CHARTNAME (the operator host strips the OCTO_ prefix). clusterSecretCharts
+is the controller's: checked like the octo-mesh chart does, never rendered here. Fails the render on: an unknown key,
+a mode other than Audit or Enforce (a boolean, number or map included), an entry that is not a non-empty string or has
+the wrong shape, a repository that is not an absolute URL, a registry that does not start with a registry host, a
+duplicate, and mode Enforce without a Helm repository. Also fails on any other key under services or
+services.communication, and on an allow-list-like key anywhere else at the top level, so a misspelled section cannot
+leave the operator in Audit unnoticed.
+*/ -}}
+{{- range $k, $_ := .Values }}
+{{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
+{{- if and (ne $k "services") (or (regexMatch "workloads?allow" $norm) (regexMatch "allowlists?$" $norm)) }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" $k) }}
+{{- end }}
+{{- end }}
+{{- $services := .Values.services }}
+{{- if kindIs "invalid" $services }}
+{{- $services = dict }}
+{{- end }}
+{{- if not (kindIs "map" $services) }}
+{{- fail (printf "services must be a map, got '%v'" $services) }}
+{{- end }}
+{{- range $k, $_ := $services }}
+{{- if ne $k "communication" }}
+{{- fail (printf "services.%s is not a known value: the operator chart reads only services.communication.workloadAllowList" $k) }}
+{{- end }}
+{{- end }}
+{{- $communication := $services.communication }}
+{{- if kindIs "invalid" $communication }}
+{{- $communication = dict }}
+{{- end }}
+{{- if not (kindIs "map" $communication) }}
+{{- fail (printf "services.communication must be a map, got '%v'" $communication) }}
+{{- end }}
+{{- range $k, $_ := $communication }}
+{{- if ne $k "workloadAllowList" }}
+{{- fail (printf "services.communication.%s is not a known value: the operator chart reads only services.communication.workloadAllowList" $k) }}
+{{- end }}
+{{- end }}
+{{- $cfg := $communication.workloadAllowList }}
+{{- if kindIs "invalid" $cfg }}
+{{- $cfg = dict }}
+{{- end }}
+{{- if not (kindIs "map" $cfg) }}
+{{- fail (printf "services.communication.workloadAllowList must be a map, got '%v'" $cfg) }}
+{{- end }}
+{{- range $k, $_ := $cfg }}
+{{- if not (has $k (list "mode" "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts")) }}
+{{- fail (printf "services.communication.workloadAllowList.%s is not a known value: known are mode, helmRepositories, imageRegistries, clusterSecretCharts and clusterScopedCharts" $k) }}
+{{- end }}
+{{- end }}
+{{- $lists := dict }}
+{{- range $name := list "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts" }}
+{{- $l := get $cfg $name }}
+{{- if kindIs "invalid" $l }}
+{{- $l = list }}
+{{- end }}
+{{- if not (kindIs "slice" $l) }}
+{{- fail (printf "services.communication.workloadAllowList.%s must be a list, got '%v'" $name $l) }}
+{{- end }}
+{{- $_ := set $lists $name $l }}
+{{- end }}
+{{- $mode := $cfg.mode }}
+{{- if or (kindIs "invalid" $mode) (and (kindIs "string" $mode) (eq $mode "")) }}
+{{- $mode = "Audit" }}
+{{- end }}
+{{- if not (and (kindIs "string" $mode) (has $mode (list "Audit" "Enforce"))) }}
+{{- fail (printf "services.communication.workloadAllowList.mode must be Audit or Enforce, got '%v'" $mode) }}
+{{- end }}
+{{- if and (eq $mode "Enforce") (eq (len $lists.helmRepositories) 0) }}
+{{- fail "services.communication.workloadAllowList.mode Enforce needs at least one entry in helmRepositories: without it every workload deploy is refused" }}
+{{- end }}
+- name: OCTO_WORKLOADALLOWLIST__MODE
+  value: {{ $mode | quote }}
+{{- $port := "([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])" }}
+{{- $urlPattern := printf "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
+{{- $seen := dict }}
+{{- range $i, $url := $lists.helmRepositories }}
+{{- if or (not (kindIs "string" $url)) (not (regexMatch $urlPattern (trim $url))) }}
+{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d] must be an absolute URL without user info, query or fragment, got '%v'" $i $url) }}
+{{- end }}
+{{- $key := trimSuffix "/" (lower (trim $url)) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d]: '%s' is listed twice" $i $url) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__HELMREPOSITORIES__%d" $i }}
+  value: {{ trim $url | quote }}
+{{- end }}
+{{- $seen = dict }}
+{{- range $i, $registry := $lists.imageRegistries }}
+{{- if or (not (kindIs "string" $registry)) (not (regexMatch "^([A-Za-z0-9-]+[.][A-Za-z0-9.-]+(:[0-9]+)?|[A-Za-z0-9.-]+:[0-9]+|localhost)(/[a-z0-9._-]+)*/?$" (trim $registry))) }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d] must be a registry host (with a dot or a port, or localhost), optionally with a namespace path, got '%v'" $i $registry) }}
+{{- end }}
+{{- $key := trimSuffix "/" (lower (trim $registry)) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is listed twice" $i $registry) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__IMAGEREGISTRIES__%d" $i }}
+  value: {{ trim $registry | quote }}
+{{- end }}
+{{- range $name := list "clusterSecretCharts" "clusterScopedCharts" }}
+{{- $seen = dict }}
+{{- range $i, $chart := get $lists $name }}
+{{- if not (kindIs "map" $chart) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d] must be a map with repositoryUrl and chartName, got '%v'" $name $i $chart) }}
+{{- end }}
+{{- range $k, $_ := $chart }}
+{{- if not (has $k (list "repositoryUrl" "chartName")) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].%s is not a known value: known are repositoryUrl and chartName" $name $i $k) }}
+{{- end }}
+{{- end }}
+{{- range $f := list "repositoryUrl" "chartName" }}
+{{- $v := get $chart $f }}
+{{- if or (not (kindIs "string" $v)) (eq (trim $v) "") }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].%s must be a non-empty string, got '%v'" $name $i $f $v) }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch $urlPattern (trim $chart.repositoryUrl)) }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d].repositoryUrl must be an absolute URL without user info, query or fragment, got '%v'" $name $i $chart.repositoryUrl) }}
+{{- end }}
+{{- $key := printf "%s|%s" (trimSuffix "/" (lower (trim $chart.repositoryUrl))) (trim $chart.chartName) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.%s[%d]: chart '%s' of '%s' is listed twice" $name $i $chart.chartName $chart.repositoryUrl) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{- if eq $name "clusterScopedCharts" }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSCOPEDCHARTS__%d__REPOSITORYURL" $i }}
+  value: {{ trim $chart.repositoryUrl | quote }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSCOPEDCHARTS__%d__CHARTNAME" $i }}
+  value: {{ trim $chart.chartName | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

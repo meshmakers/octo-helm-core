@@ -432,3 +432,26 @@ nodeSelector: {}
 tolerations: []
 
 affinity: {}
+
+# Allow-list of what tenant workloads may deploy (AB#10274 piece C), checked by the operator before every helm upgrade:
+# the Helm repository URL and the rendered manifest (images, objects in another namespace, cluster-scoped objects).
+# The SAME value path as the octo-mesh chart (services.communication.workloadAllowList, pieces B and D in the
+# controller), so one values file per cluster feeds both releases. Rendered as OCTO_WORKLOADALLOWLIST__*.
+#   mode                - Audit (default): nothing is refused, every deploy an enforcing run would refuse is logged as a
+#                         warning "Workload allow-list (Audit)" naming the rule; Enforce: refused, the workload status
+#                         names the rule. Roll back = Audit + CD run.
+#   helmRepositories    - Helm repository URLs a workload chart may come from. At least one with Enforce.
+#   imageRegistries     - registries or registry/namespace prefixes every rendered image must lie under, e.g.
+#                         docker.io/meshmakers.
+#   clusterSecretCharts - the controller's list (ReceivesClusterSecrets); checked here, not used by the operator.
+#   clusterScopedCharts - [{repositoryUrl, chartName}]: the charts whose manifest may contain cluster-scoped objects
+#                         (ClusterRole, CRD, Namespace, webhook configurations, ...). Empty: none may.
+# Any other key under services, a wrong shape, a duplicate or Enforce without a Helm repository fails the render.
+services:
+  communication:
+    workloadAllowList:
+      mode: Audit
+      helmRepositories: []
+      imageRegistries: []
+      clusterSecretCharts: []
+      clusterScopedCharts: []
