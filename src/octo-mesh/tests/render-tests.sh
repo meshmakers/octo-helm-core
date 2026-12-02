@@ -154,12 +154,40 @@ renders_fail "llmGatewayUrl with only blanks fails" "must be an absolute http(s)
 # cluster's asset repository URL. Empty by default (the adapters keep the REST call of DeployPipeline@1).
 OUT="$(op)"
 check "assetRepositoryServiceUri default: no env rendered" bash -c "! grep -q 'ASSETREPOSITORYSERVICEURI' <<<\"\$1\"" _ "$OUT"
+OUT="$(op --set-string operator.assetRepositoryServiceUri=)"
+check "assetRepositoryServiceUri set empty: no env rendered (REST path stays)" bash -c "! grep -q 'ASSETREPOSITORYSERVICEURI' <<<\"\$1\"" _ "$OUT"
 OUT="$(op --set operator.assetRepositoryServiceUri=http://octo-mesh-asset-rep-services.octo.svc.cluster.local/)"
 check "assetRepositoryServiceUri renders OPERATOR__ASSETREPOSITORYSERVICEURI with the value once" test "$(grep -A1 'name: OPERATOR__ASSETREPOSITORYSERVICEURI$' <<<"$OUT" | grep -c 'value: "http://octo-mesh-asset-rep-services.octo.svc.cluster.local/"')" = 1
 check "assetRepositoryServiceUri with port and path renders" op --set operator.assetRepositoryServiceUri=https://assets.test-2.mm.cloud:8443/base
 renders_fail "assetRepositoryServiceUri without scheme fails" "must be an absolute http(s) URL" op --set operator.assetRepositoryServiceUri=assets.test-2.mm.cloud
 renders_fail "assetRepositoryServiceUri with another scheme fails" "must be an absolute http(s) URL" op --set operator.assetRepositoryServiceUri=ftp://assets.test-2.mm.cloud
 renders_fail "assetRepositoryServiceUri with user info fails" "must be an absolute http(s) URL" op --set 'operator.assetRepositoryServiceUri=https://user:pw@assets.test-2.mm.cloud'
+ERR="$(op --set 'operator.assetRepositoryServiceUri=https://render-user:render-pw-9563@assets.test-2.mm.cloud' 2>&1 >/dev/null || true)"
+check "assetRepositoryServiceUri with user info: the error does not print the value" bash -c "grep -q 'value not shown' <<<\"\$1\" && ! grep -q -e 'render-pw-9563' -e 'render-user' <<<\"\$1\"" _ "$ERR"
+# Invariant (6-tyr finding on PR #55): the adapter sends its service-account token to this URL, so plain http only to a
+# cluster-internal host (*.svc, *.svc.cluster.local, bare service name); the error never prints the value.
+renders_fail "assetRepositoryServiceUri http to a public host fails" "must use https unless the host is cluster-internal" op --set operator.assetRepositoryServiceUri=http://public.example.com
+renders_fail "assetRepositoryServiceUri http to a public host with port and path fails" "must use https unless the host is cluster-internal" op --set operator.assetRepositoryServiceUri=http://public.example.com:80/base
+renders_fail "assetRepositoryServiceUri upper-case HTTP scheme fails" "must be an absolute http(s) URL" op --set operator.assetRepositoryServiceUri=HTTP://public.example.com
+renders_fail "assetRepositoryServiceUri upper-case HTTP scheme to a .svc host fails" "must be an absolute http(s) URL" op --set operator.assetRepositoryServiceUri=HTTP://svc-name.ns.svc
+renders_fail "assetRepositoryServiceUri http to a host ending in svc.example.com fails" "must use https unless the host is cluster-internal" op --set operator.assetRepositoryServiceUri=http://a.svc.example.com
+renders_fail "assetRepositoryServiceUri http to a host ending in .svc.cluster.local.evil.io fails" "must use https unless the host is cluster-internal" op --set operator.assetRepositoryServiceUri=http://a.svc.cluster.local.evil.io/
+renders_fail "assetRepositoryServiceUri http to a dotted IPv4 address fails" "must use https unless the host is cluster-internal" op --set operator.assetRepositoryServiceUri=http://203.0.113.7/
+renders_fail "assetRepositoryServiceUri http to an integer IPv4 literal fails" "must use https unless the host is cluster-internal" op --set-string operator.assetRepositoryServiceUri=http://3405803783/
+renders_fail "assetRepositoryServiceUri http to a hex IPv4 literal fails" "must use https unless the host is cluster-internal" op --set-string operator.assetRepositoryServiceUri=http://0xcb007107/
+renders_fail "assetRepositoryServiceUri http to an IPv6 literal fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=http://[fd00::1]/'
+renders_fail "assetRepositoryServiceUri http with a non-numeric port fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=http://svc-name:x/'
+renders_fail "assetRepositoryServiceUri https with a backslash in the host fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://evil\\example.com/'
+renders_fail "assetRepositoryServiceUri https with an empty host and a port fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://:443/'
+renders_fail "assetRepositoryServiceUri https with a control character in the host fails" "must be an absolute http(s) URL" op --set-string "operator.assetRepositoryServiceUri=https://evil$(printf '\x01').example.com/"
+renders_fail "assetRepositoryServiceUri https with a percent-encoded host fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://evil%2eexample.com/'
+renders_fail "assetRepositoryServiceUri https with a non-numeric port fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://assets.example.com:x/'
+ERR="$(op --set operator.assetRepositoryServiceUri=http://leak-check-9563.example.com/ 2>&1 >/dev/null || true)"
+check "assetRepositoryServiceUri http to a public host: the error does not print the value" bash -c "grep -q 'value not shown' <<<\"\$1\" && ! grep -q 'leak-check-9563' <<<\"\$1\"" _ "$ERR"
+check "assetRepositoryServiceUri http to <svc>.<ns>.svc renders" op --set operator.assetRepositoryServiceUri=http://svc-name.ns.svc
+check "assetRepositoryServiceUri http to <svc>.<ns>.svc.cluster.local with port and path renders" op --set operator.assetRepositoryServiceUri=http://svc-name.ns.svc.cluster.local:8080/base/
+check "assetRepositoryServiceUri http to a bare service name renders" op --set operator.assetRepositoryServiceUri=http://octo-mesh-asset-rep-services/
+check "assetRepositoryServiceUri https to a public host renders" op --set operator.assetRepositoryServiceUri=https://public.example.com
 renders_fail "assetRepositoryServiceUri with a query fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://assets.test-2.mm.cloud?x=1'
 renders_fail "assetRepositoryServiceUri with a fragment fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri=https://assets.test-2.mm.cloud#f'
 renders_fail "assetRepositoryServiceUri with only blanks fails" "must be an absolute http(s) URL" op --set-string 'operator.assetRepositoryServiceUri= '
