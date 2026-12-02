@@ -463,6 +463,7 @@ Any other value fails the render - a typo must not silently fall back to LogOnly
   value: {{ $operatorHubMode | quote }}
 {{ include "octo-mesh.adapter-pool-hub-mode-env" (dict "mode" $hubAuthz.adapterPoolMode) }}
 {{ include "octo-mesh.operator-hub-identity-env" (dict "cfg" .global.Values.services.communication.operatorHubIdentity) }}
+{{ include "octo-mesh.workload-allow-list-env" (dict "cfg" .global.Values.services.communication.workloadAllowList) }}
 {{- /*
 AB#5114 (SECRET phase 3): the impersonation switch may clear the stored secret of eligible
 standalone service accounts only when this is explicitly enabled; the controller refuses
@@ -793,7 +794,7 @@ gate on its permissive default. Legal paths: services.communication.hubAuthoriza
 services.communication.hubAuthorization.adapterPoolMode and services.assetRepository.enforceMutationScope.
 Called with (dict "node" .Values "path" ""); renders nothing.
 */ -}}
-{{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" "services.communication.operatorHubIdentity" }}
+{{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" "services.communication.operatorHubIdentity" "services.communication.workloadAllowList" }}
 {{- $path := .path }}
 {{- if kindIs "map" .node }}
 {{- range $k, $v := .node }}
@@ -802,8 +803,13 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
-{{- if and (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm) (not (has $full $legal)) }}
-{{- if regexMatch "operatorhubident" $norm }}
+{{- /* allow-list-like: "workload allow" anywhere, or a name ending in "allowlist(s)" that is no prefixed annotation or
+label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlist-source-range) */ -}}
+{{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
+{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm)) (not (has $full $legal)) }}
+{{- if $allowKey }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts)" $full) }}
+{{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
 {{- else if regexMatch "mutations?scop" $norm }}
 {{- fail (printf "%s is not a known value: the GraphQL mutation scope gate is set only by services.assetRepository.enforceMutationScope (true or false)" $full) }}
@@ -1028,6 +1034,112 @@ out the central operator). Validated once per render, independent of deploy, fro
 {{ printf "- name: OCTO_OPERATORHUBIDENTITY__EDGEOPERATORS__%d__SITES__%d__DEPLOYMENTSITERTID" $i $j }}
   value: {{ $site.deploymentSiteRtId | quote }}
 {{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.workload-allow-list-env" -}}
+{{- /*
+AB#10274 pieces B and D: the communication controller's allow-list of what tenant workloads may deploy (section
+WorkloadAllowList, WorkloadAllowListOptions): the mode (Audit | Enforce, default Audit = the controller's code
+default), the Helm repository URLs a workload chart may come from, the image registries (or registry/namespace
+prefixes) a workload's values may name, and the (repositoryUrl, chartName) pairs whose workloads may receive the
+cluster's shared data-store credentials (ReceivesClusterSecrets). Rendered as OCTO_WORKLOADALLOWLIST__MODE,
+__HELMREPOSITORIES__<i>, __IMAGEREGISTRIES__<i> and __CLUSTERSECRETCHARTS__<i>__REPOSITORYURL / __CHARTNAME (the
+controller strips the OCTO_ prefix). Fails the render on: an unknown key, a mode other than Audit or Enforce, an entry
+that is not a non-empty string or has the wrong shape, a repository that is not an absolute URL, a registry that does
+not start with a registry host (the controller would ignore it), a duplicate, and mode Enforce without a Helm
+repository (it would refuse every workload). Checked once per render, independent of deploy, from deployment.yaml.
+*/ -}}
+{{- $cfg := .cfg }}
+{{- if kindIs "invalid" $cfg }}
+{{- $cfg = dict }}
+{{- end }}
+{{- if not (kindIs "map" $cfg) }}
+{{- fail (printf "services.communication.workloadAllowList must be a map, got '%v'" $cfg) }}
+{{- end }}
+{{- range $k, $_ := $cfg }}
+{{- if not (has $k (list "mode" "helmRepositories" "imageRegistries" "clusterSecretCharts")) }}
+{{- fail (printf "services.communication.workloadAllowList.%s is not a known value: known are mode, helmRepositories, imageRegistries and clusterSecretCharts" $k) }}
+{{- end }}
+{{- end }}
+{{- $lists := dict }}
+{{- range $name := list "helmRepositories" "imageRegistries" "clusterSecretCharts" }}
+{{- $l := get $cfg $name }}
+{{- if kindIs "invalid" $l }}
+{{- $l = list }}
+{{- end }}
+{{- if not (kindIs "slice" $l) }}
+{{- fail (printf "services.communication.workloadAllowList.%s must be a list, got '%v'" $name $l) }}
+{{- end }}
+{{- $_ := set $lists $name $l }}
+{{- end }}
+{{- /* the raw value goes to the shared helper, so false, 0 or a map fail instead of becoming Audit */ -}}
+{{ include "octo-mesh.tenant-authorization-mode-env" (dict "key" "services.communication.workloadAllowList.mode" "mode" $cfg.mode "default" "Audit" "env" "OCTO_WORKLOADALLOWLIST__MODE" "allowed" (list "Audit" "Enforce")) }}
+{{- $mode := "Audit" }}
+{{- if and (kindIs "string" $cfg.mode) (ne $cfg.mode "") }}
+{{- $mode = $cfg.mode }}
+{{- end }}
+{{- if and (eq $mode "Enforce") (eq (len $lists.helmRepositories) 0) }}
+{{- fail "services.communication.workloadAllowList.mode Enforce needs at least one entry in helmRepositories: without it every workload deploy is refused" }}
+{{- end }}
+{{- /* host: a DNS name (letters, digits, dots, dashes; no IPv6 literal), optional port 0-65535; the controller drops
+any other entry, so the render refuses it instead */ -}}
+{{- $port := "([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])" }}
+{{- $urlPattern := printf "^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:%s)?(/[^?#[:space:]]*)?$" $port }}
+{{- $seen := dict }}
+{{- range $i, $url := $lists.helmRepositories }}
+{{- if or (not (kindIs "string" $url)) (not (regexMatch $urlPattern (trim $url))) }}
+{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d] must be an absolute URL without user info, query or fragment, got '%v'" $i $url) }}
+{{- end }}
+{{- $key := trimSuffix "/" (lower (trim $url)) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.helmRepositories[%d]: '%s' is listed twice" $i $url) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__HELMREPOSITORIES__%d" $i }}
+  value: {{ trim $url | quote }}
+{{- end }}
+{{- $seen = dict }}
+{{- range $i, $registry := $lists.imageRegistries }}
+{{- if or (not (kindIs "string" $registry)) (not (regexMatch "^([A-Za-z0-9-]+[.][A-Za-z0-9.-]+(:[0-9]+)?|[A-Za-z0-9.-]+:[0-9]+|localhost)(/[a-z0-9._-]+)*/?$" (trim $registry))) }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d] must be a registry host (with a dot or a port, or localhost), optionally with a namespace path, got '%v'" $i $registry) }}
+{{- end }}
+{{- $key := trimSuffix "/" (lower (trim $registry)) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.imageRegistries[%d]: '%s' is listed twice" $i $registry) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__IMAGEREGISTRIES__%d" $i }}
+  value: {{ trim $registry | quote }}
+{{- end }}
+{{- $seen = dict }}
+{{- range $i, $chart := $lists.clusterSecretCharts }}
+{{- if not (kindIs "map" $chart) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d] must be a map with repositoryUrl and chartName, got '%v'" $i $chart) }}
+{{- end }}
+{{- range $k, $_ := $chart }}
+{{- if not (has $k (list "repositoryUrl" "chartName")) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d].%s is not a known value: known are repositoryUrl and chartName" $i $k) }}
+{{- end }}
+{{- end }}
+{{- range $f := list "repositoryUrl" "chartName" }}
+{{- $v := get $chart $f }}
+{{- if or (not (kindIs "string" $v)) (eq (trim $v) "") }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d].%s must be a non-empty string, got '%v'" $i $f $v) }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch $urlPattern (trim $chart.repositoryUrl)) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d].repositoryUrl must be an absolute URL without user info, query or fragment, got '%v'" $i $chart.repositoryUrl) }}
+{{- end }}
+{{- $key := printf "%s|%s" (trimSuffix "/" (lower (trim $chart.repositoryUrl))) (trim $chart.chartName) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretCharts[%d]: chart '%s' of '%s' is listed twice" $i $chart.chartName $chart.repositoryUrl) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSECRETCHARTS__%d__REPOSITORYURL" $i }}
+  value: {{ trim $chart.repositoryUrl | quote }}
+{{ printf "- name: OCTO_WORKLOADALLOWLIST__CLUSTERSECRETCHARTS__%d__CHARTNAME" $i }}
+  value: {{ trim $chart.chartName | quote }}
 {{- end }}
 {{- end }}
 
