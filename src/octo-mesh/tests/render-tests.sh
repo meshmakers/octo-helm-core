@@ -828,6 +828,22 @@ renders_fail "operator: helm repository with fragment fails"   "helmRepositories
 renders_fail "operator: bare docker.io registry fails"         "'docker.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=docker.io'
 renders_fail "operator: bare ghcr.io registry fails"           "'GHCR.io/' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=GHCR.io/'
 renders_fail "octo-mesh: bare quay.io registry fails"          "'quay.io' is a public registry" render --set 'services.communication.workloadAllowList.imageRegistries[0]=quay.io'
+renders_fail "operator: bare index.docker.io registry fails" "'index.docker.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=index.docker.io'
+renders_fail "operator: bare registry-1.docker.io registry fails" "'registry-1.docker.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=registry-1.docker.io'
+renders_fail "operator: bare registry.hub.docker.com registry fails" "'registry.hub.docker.com' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=registry.hub.docker.com'
+renders_fail "operator: bare gcr.io registry fails" "'gcr.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=gcr.io'
+renders_fail "operator: bare public.ecr.aws registry fails" "'public.ecr.aws' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=public.ecr.aws'
+renders_fail "operator: bare ghcr.io:443 registry fails" "'ghcr.io:443' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=ghcr.io:443'
+renders_fail "operator: bare quay.io:443 registry fails" "'quay.io:443' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=quay.io:443'
+renders_fail "operator: bare eu.gcr.io registry fails" "'eu.gcr.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=eu.gcr.io'
+renders_fail "operator: bare mirror.gcr.io registry fails" "'mirror.gcr.io' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=mirror.gcr.io'
+renders_fail "operator: bare europe-docker.pkg.dev registry fails" "'europe-docker.pkg.dev' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=europe-docker.pkg.dev'
+renders_fail "operator: bare registry.gitlab.com registry fails" "'registry.gitlab.com' is a public registry" op --set 'services.communication.workloadAllowList.imageRegistries[0]=registry.gitlab.com'
+renders_fail "octo-mesh: bare ghcr.io:443 registry fails"      "'ghcr.io:443' is a public registry" render --set 'services.communication.workloadAllowList.imageRegistries[0]=ghcr.io:443'
+check "operator: a private registry with a port renders"       bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set "services.communication.workloadAllowList.imageRegistries[0]=localhost:5000" >/dev/null' "$TMP/octo-mesh-communication-operator"
+check "operator: europe-docker.pkg.dev with a project renders" bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set "services.communication.workloadAllowList.imageRegistries[0]=europe-docker.pkg.dev/meshmakers" >/dev/null' "$TMP/octo-mesh-communication-operator"
+renders_fail "octo-mesh: cluster secret chart over http fails" "clusterSecretCharts[0].repositoryUrl must be an absolute URL with https" render --set 'services.communication.workloadAllowList.clusterSecretCharts[0].repositoryUrl=http://example.test/c' --set 'services.communication.workloadAllowList.clusterSecretCharts[0].chartName=a'
+renders_fail "operator: cluster secret chart over http fails"  "clusterSecretCharts[0].repositoryUrl must be an absolute URL with https" op --set 'services.communication.workloadAllowList.clusterSecretCharts[0].repositoryUrl=http://example.test/c' --set 'services.communication.workloadAllowList.clusterSecretCharts[0].chartName=a'
 check "operator: a public registry with a namespace path renders" bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set "services.communication.workloadAllowList.imageRegistries[0]=ghcr.io/meshmakers" >/dev/null' "$TMP/octo-mesh-communication-operator"
 check "operator: an allow-list env name is rendered exactly once" test "$(op -f "$WAC" | grep -c "name: ${WA}MODE")" = 1
 rm -f "$WAC"

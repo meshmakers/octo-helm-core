@@ -848,7 +848,7 @@ services:
     #                         info, query or fragment). At least one with Enforce.
     #   imageRegistries     - registries or registry/namespace prefixes a workload's ValuesYaml / Values[] may name
     #                         for an image, e.g. docker.io/meshmakers or docker.mm.cloud. A public registry where anyone
-    #                         publishes (docker.io, ghcr.io, quay.io, gcr.io, public.ecr.aws) needs a namespace path. The
+    #                         publishes (docker.io, ghcr.io, quay.io, *gcr.io, *.pkg.dev, public.ecr.aws, registry.gitlab.com; with or without a port) needs a namespace path. The
     #                         operator chart also needs at least one entry with Enforce.
     #   clusterSecretCharts - [{repositoryUrl, chartName}]: the charts whose workloads may receive the cluster's shared
     #                         data-store credentials (ReceivesClusterSecrets).
