@@ -169,8 +169,9 @@ operator:
   # Mode of the runtime engine's default writer rule in the workloads of this cluster (AB#10093,
   # octo-construction-kit-engine DataPermissions:DefaultWriters:Mode): Off, AuditOnly or Enforce. Projected into each
   # workload's Helm values as `dataPermissions.defaultWriteMode`, which the mesh adapter renders as
-  # OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE; a per-adapter ValueOverride (Path dataPermissions.defaultWriteMode)
-  # still wins. Set it to the same mode as the octo-mesh chart's dataPermissions.defaultWriteMode. Empty (default)
+  # OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE, and passed as every mesh adapter's lower bound: a per-adapter
+  # ValueOverride (Path dataPermissions.defaultWriteMode) may raise the mode (Off < AuditOnly < Enforce), never lower it
+  # (empty = lower bound AuditOnly), so this is the only roll-back lever for the adapters. Set it to the same mode as the octo-mesh chart's dataPermissions.defaultWriteMode. Empty (default)
   # renders nothing and the adapters keep the engine default AuditOnly; any other value (also a YAML boolean or number)
   # fails the render. Setting or changing it changes the desired state of every workload on the cluster, so the next
   # reconciliation redeploys each of them once. Needs an operator with AB#10093; an older operator ignores it.

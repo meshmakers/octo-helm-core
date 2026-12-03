@@ -17,8 +17,9 @@
   `dataPermissions` that is not a map fail the render too. Render tests in `src/octo-mesh/tests/render-tests.sh` (31).
 - **octo-mesh-communication-operator: value `operator.defaultWriteMode`** (default empty), rendered as
   `OPERATOR__DEFAULTWRITEMODE` only when set: the operator (AB#10093) projects it into every workload as
-  `dataPermissions.defaultWriteMode`, which the mesh adapter renders as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE`; a
-  per-adapter ValueOverride wins. Set it to the same mode as `dataPermissions.defaultWriteMode`, or the adapters stay on
+  `dataPermissions.defaultWriteMode`, which the mesh adapter renders as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE`, and
+  passes it as every mesh adapter's lower bound: a per-adapter ValueOverride may raise the mode, never lower it below
+  the cluster's (empty = lower bound `AuditOnly`), so this value is the only roll-back lever for the adapters. Set it to the same mode as `dataPermissions.defaultWriteMode`, or the adapters stay on
   AuditOnly. An invalid value, a YAML boolean and a misspelled `defaultwrit…` key under `operator` fail the render;
   setting or changing it redeploys every workload once. Render tests (31b).
 
