@@ -190,6 +190,7 @@ _helpers.tpl for how the ring is derived from the instance secret.
 {{- end }}
 {{- end }}
 {{- include "octo-mesh.tenant-generation-enforcement-env" . }}
+{{- include "octo-mesh.default-write-mode-env" . }}
 {{- if eq .name "identity" -}}
 {{- $name := "OCTO_IDENTITY" }}
 {{ include "octo-mesh.system-env" . }}
@@ -795,6 +796,11 @@ services.communication.hubAuthorization.adapterPoolMode and services.assetReposi
 Called with (dict "node" .Values "path" ""); renders nothing.
 */ -}}
 {{- $legal := list "services.communication.hubAuthorization" "services.communication.hubAuthorization.adapterPoolMode" "services.assetRepository.enforceMutationScope" "services.communication.operatorHubIdentity" "services.communication.workloadAllowList" }}
+{{- /* AB#10093: the default writer mode is legal at dataPermissions.defaultWriteMode and services.<engine host>.defaultWriteMode */ -}}
+{{- range (include "octo-mesh.default-write-services" $ | fromJsonArray) }}
+{{- $legal = append $legal (printf "services.%s.defaultWriteMode" .) }}
+{{- end }}
+{{- $legal = append $legal "dataPermissions.defaultWriteMode" }}
 {{- $path := .path }}
 {{- if kindIs "map" .node }}
 {{- range $k, $v := .node }}
@@ -806,11 +812,13 @@ Called with (dict "node" .Values "path" ""); renders nothing.
 {{- /* allow-list-like: "workload allow" anywhere, or a name ending in "allowlist(s)" that is no prefixed annotation or
 label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlist-source-range) */ -}}
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
-{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident" $norm)) (not (has $full $legal)) }}
+{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|defaultwrit" $norm)) (not (has $full $legal)) }}
 {{- if $allowKey }}
 {{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
+{{- else if regexMatch "defaultwrit" $norm }}
+{{- fail (printf "%s is not a known value: the default writer mode is set only by dataPermissions.defaultWriteMode and services.<%s>.defaultWriteMode (Off, AuditOnly or Enforce)" $full (include "octo-mesh.default-write-services" $ | fromJsonArray | join "|")) }}
 {{- else if regexMatch "mutations?scop" $norm }}
 {{- fail (printf "%s is not a known value: the GraphQL mutation scope gate is set only by services.assetRepository.enforceMutationScope (true or false)" $full) }}
 {{- else }}
@@ -1210,4 +1218,74 @@ exhaustive. Shared by the allow-list checks and NOTES.txt of this chart. */ -}}
 {{- if or (eq $host "ttl.sh") (and (not (contains "/" $bare)) (or (has $pubHost (list "docker.io" "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" "ghcr.io" "docker.pkg.github.com" "quay.io" "gcr.io" "public.ecr.aws" "registry.gitlab.com" "codeberg.org" "gitea.com")) (hasSuffix ".gcr.io" $pubHost) (hasSuffix ".pkg.dev" $pubHost))) -}}
 true
 {{- end -}}
+{{- end }}
+
+{{- define "octo-mesh.default-write-services" -}}
+{{- /* AB#10093: the services of this chart that host the runtime engine and so run its default writer rule
+(DataPermissions:DefaultWriters:Mode). identity and platformServices host the engine but write only through system
+sessions, which the rule never judges (it judges non-system callers only); studio hosts none. */ -}}
+{{- list "assetRepository" "bot" "communication" "aiServices" | toJson }}
+{{- end }}
+
+{{- define "octo-mesh.default-write-mode-validate" -}}
+{{- /*
+AB#10093: validates dataPermissions.defaultWriteMode and every services.<name>.defaultWriteMode once per render,
+independent of deploy, so a typo on a service that is not deployed (yet) or an override on a service without the
+engine fails the render instead of being ignored. Called from deployment.yaml with the chart root; renders nothing.
+Misplaced or misspelled keys are caught by "octo-mesh.gate-key-scan".
+*/ -}}
+{{- $services := include "octo-mesh.default-write-services" . | fromJsonArray }}
+{{- $allowed := list "Off" "AuditOnly" "Enforce" }}
+{{- $dp := .Values.dataPermissions }}
+{{- if or (kindIs "invalid" $dp) (and (kindIs "string" $dp) (eq $dp "")) }}
+{{- $dp = dict }}
+{{- end }}
+{{- if not (kindIs "map" $dp) }}
+{{- fail (printf "dataPermissions must be a map with the key defaultWriteMode, got '%v'" $dp) }}
+{{- end }}
+{{- range $k, $_ := $dp }}
+{{- if ne $k "defaultWriteMode" }}
+{{- fail (printf "dataPermissions.%s is not a known value: the default writer mode is set only by dataPermissions.defaultWriteMode (Off, AuditOnly or Enforce)" $k) }}
+{{- end }}
+{{- end }}
+{{- include "octo-mesh.default-write-mode-bool-check" (dict "key" "dataPermissions.defaultWriteMode" "mode" (dig "defaultWriteMode" nil $dp)) }}
+{{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" "dataPermissions.defaultWriteMode" "mode" (dig "defaultWriteMode" nil $dp) "env" "-" "allowed" $allowed "default" "AuditOnly") }}
+{{- range $name, $svc := .Values.services }}
+{{- $override := dig "defaultWriteMode" nil ($svc | default dict) }}
+{{- if not (or (kindIs "invalid" $override) (and (kindIs "string" $override) (eq $override ""))) }}
+{{- $key := printf "services.%s.defaultWriteMode" $name }}
+{{- if not (has $name $services) }}
+{{- fail (printf "%s is not supported: %s runs no write the default writer rule judges (supported: %s)" $key $name (join ", " $services)) }}
+{{- end }}
+{{- include "octo-mesh.default-write-mode-bool-check" (dict "key" $key "mode" $override) }}
+{{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" $key "mode" $override "env" "-" "allowed" $allowed "default" "AuditOnly") }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.default-write-mode-bool-check" -}}
+{{- /* AB#10093: an unquoted Off in a values file is the YAML boolean false; fail with a hint instead of the generic
+message. Renders nothing. */ -}}
+{{- if kindIs "bool" .mode }}
+{{- fail (printf "%s must be Off, AuditOnly or Enforce as a string, got the YAML boolean '%v' (write \"Off\" in quotes)" .key .mode) }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.default-write-mode-env" -}}
+{{- /*
+AB#10093: mode of the engine's default writer rule (octo-construction-kit-engine, DataPermissions:DefaultWriters:Mode):
+a caller without a role of the type's writer set writes an entity of a type no enforced data policy governs.
+Global value dataPermissions.defaultWriteMode, per-service override services.<name>.defaultWriteMode (unset or ""
+takes the global value). Rendered explicitly (chart default AuditOnly, same as the engine default) as
+OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE on every service that hosts the engine, nothing on the others.
+All values are validated by "octo-mesh.default-write-mode-validate".
+*/ -}}
+{{- if has .name (include "octo-mesh.default-write-services" .global | fromJsonArray) }}
+{{- $override := dig "defaultWriteMode" nil (.svc | default dict) }}
+{{- if or (kindIs "invalid" $override) (and (kindIs "string" $override) (eq $override "")) }}
+{{- include "octo-mesh.tenant-authorization-mode-env" (dict "key" "dataPermissions.defaultWriteMode" "mode" (dig "defaultWriteMode" nil (.global.Values.dataPermissions | default dict)) "env" "OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE" "allowed" (list "Off" "AuditOnly" "Enforce") "default" "AuditOnly") }}
+{{- else }}
+{{- include "octo-mesh.tenant-authorization-mode-env" (dict "key" (printf "services.%s.defaultWriteMode" .name) "mode" $override "env" "OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE" "allowed" (list "Off" "AuditOnly" "Enforce") "default" "AuditOnly") }}
+{{- end }}
+{{- end }}
 {{- end }}

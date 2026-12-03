@@ -21,6 +21,8 @@
 {{- /* AB#9309 / AB#9310: adapter pool hub mode and GraphQL mutation scope, validated once and independent of deploy */}}
 {{- include "octo-mesh.adapter-pool-hub-mode-validate" . }}
 {{- include "octo-mesh.mutation-scope-validate" . }}
+{{- /* AB#10093: default writer mode, validated once and independent of deploy */}}
+{{- include "octo-mesh.default-write-mode-validate" . }}
 {{- /* AB#10133: operator hub identity values, validated once and independent of deploy (output discarded) */}}
 {{- $_ := include "octo-mesh.operator-hub-identity-env" (dict "cfg" ((.Values.services.communication | default dict).operatorHubIdentity)) }}
 {{- /* AB#10274: workload allow-list values, checked once per render and independent of deploy (output discarded) */}}

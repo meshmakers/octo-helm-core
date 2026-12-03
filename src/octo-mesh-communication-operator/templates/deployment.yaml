@@ -217,6 +217,26 @@ spec:
           value: {{ . | quote }}
         {{- end }}
         {{- /*
+          AB#10093: mode of the runtime engine's default writer rule in the workloads (the mesh adapter hosts the
+          engine), projected by the operator into every workload's values as dataPermissions.defaultWriteMode and passed as
+          the lower bound (--set dataPermissions.minimumWriteMode): a per-adapter ValueOverride may raise the mode, never
+          lower it. Unset, null or "" renders nothing (the adapters keep the engine
+          default AuditOnly); any other value must be Off, AuditOnly or Enforce as a string, so a typo, a YAML boolean or
+          a number fails the render instead of silently projecting nothing.
+        */}}
+        {{- include "octo-mesh-operator.default-write-key-scan" (dict "node" .Values "path" "") }}
+        {{- $defaultWriteMode := .Values.operator.defaultWriteMode }}
+        {{- if kindIs "bool" $defaultWriteMode }}
+        {{- fail (printf "operator.defaultWriteMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean '%v' (write \"Off\" in quotes)" $defaultWriteMode) }}
+        {{- end }}
+        {{- if not (or (kindIs "invalid" $defaultWriteMode) (and (kindIs "string" $defaultWriteMode) (eq $defaultWriteMode ""))) }}
+        {{- if not (and (kindIs "string" $defaultWriteMode) (has $defaultWriteMode (list "Off" "AuditOnly" "Enforce"))) }}
+        {{- fail (printf "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got '%v'" $defaultWriteMode) }}
+        {{- end }}
+        - name: OPERATOR__DEFAULTWRITEMODE
+          value: {{ $defaultWriteMode | quote }}
+        {{- end }}
+        {{- /*
           AB#9563: the asset repository the adapters reach, projected by the operator into every workload's values as
           assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
           DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).

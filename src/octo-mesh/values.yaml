@@ -87,6 +87,28 @@ observability:
 tenantAuthorization:
   tenantGenerationEnforcement: LogOnly
 
+# AB#10093: mode of the runtime engine's default writer rule (octo-construction-kit-engine docs/data-permissions.md,
+# DataPermissions:DefaultWriters:Mode). A caller (user or client) writes an entity of a type that no enforced data
+# policy governs only with a role of the type's writer set (TenantManagement, Development, DataModelManagement,
+# CommunicationManagement; DashboardManagement for System.UI, BotManagement for System.Bot, ReportingManagement for
+# System.Reporting); writes through a writeAccess channel stay role-free. The REST Models/ImportRt role check
+# (DataModelManagement or TenantManagement) follows the same mode.
+# Rendered as OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE on every service of this chart whose engine judges caller
+# writes: assetRepository, bot, communication and aiServices (identity and platformServices write only through system
+# sessions, which the rule never judges; studio hosts no engine).
+#   AuditOnly - default: nothing is refused; every write Enforce would refuse is logged (DataPermissions.DefaultWriteViolation).
+#   Enforce   - such writes are refused (message 178 RtDefaultWriteDenied, ImportRt 403 ImportRtRoleRequired).
+#   Off       - no check and no log; emergency exit only (hides the inventory).
+# Per-service override: services.<service>.defaultWriteMode (same values; unset or "" takes this value), e.g. to roll
+# one service back alone. Setting the override on a service without the engine fails the render, and so does a
+# misplaced or misspelled key (gate key scan). Unset or "" renders AuditOnly; any other value (also a YAML boolean or
+# number) fails the render. This value does not reach every engine host: set the same mode per cluster in the
+# communication operator chart (operator.defaultWriteMode - the only lever for operator-deployed mesh adapters) and
+# in the octo-helm-pro charts octo-mesh-mcp and octo-mesh-ai (dataPermissions.defaultWriteMode), or those hosts stay
+# on AuditOnly. Switch a cluster to Enforce only after a clean AuditOnly log.
+dataPermissions:
+  defaultWriteMode: AuditOnly
+
 imageDefaults:
   pullPolicy: IfNotPresent
   imagePullSecrets: []

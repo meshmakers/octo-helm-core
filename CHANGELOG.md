@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added (AB#10093)
+- **octo-mesh: value `dataPermissions.defaultWriteMode`** (`Off`, `AuditOnly` or `Enforce`, chart default `AuditOnly`,
+  the engine default), rendered as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE` on every service that hosts the runtime
+  engine: assetRepository, bot, communication and aiServices. It sets the mode of the engine's default writer rule
+  (octo-construction-kit-engine AB#10093): a caller without a role of the type's writer set may not write an entity of a
+  type no enforced data policy governs, and REST `Models/ImportRt` needs DataModelManagement or TenantManagement.
+  `AuditOnly` logs every write `Enforce` would refuse and refuses nothing; `Off` is the emergency exit. Per-service
+  override `services.<service>.defaultWriteMode` (unset or `""` takes the global value) to roll one service back alone.
+  An invalid value, a YAML boolean or number, an override on identity or platformServices (they write only through
+  system sessions, which the rule never judges) or studio (no engine) and a misplaced or misspelled key anywhere in the values tree fail the render. The default pod specs of the
+  four services gain the variable (rendered `AuditOnly`, no behaviour change); services built before AB#10093 ignore
+  it. Set `Enforce` per cluster only after a clean AuditOnly log. Another key under `dataPermissions` and a
+  `dataPermissions` that is not a map fail the render too. Render tests in `src/octo-mesh/tests/render-tests.sh` (31).
+- **octo-mesh-communication-operator: value `operator.defaultWriteMode`** (default empty), rendered as
+  `OPERATOR__DEFAULTWRITEMODE` only when set: the operator (AB#10093) projects it into every workload as
+  `dataPermissions.defaultWriteMode`, which the mesh adapter renders as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE`, and
+  passes it as every mesh adapter's lower bound: a per-adapter ValueOverride may raise the mode, never lower it below
+  the cluster's (empty = lower bound `AuditOnly`), so this value is the only roll-back lever for the adapters. Set it to the same mode as `dataPermissions.defaultWriteMode`, or the adapters stay on
+  AuditOnly. An invalid value, a YAML boolean and a `defaultwrit…` key anywhere in the operator values tree other than
+  `operator.defaultWriteMode` (e.g. `dataPermissions.defaultWriteMode` copied from octo-mesh) fail the render;
+  setting or changing it redeploys every workload once. Render tests (31b). **Breaking with Enforce: the operator refuses the deploy of every workload of the octo-mesh-adapter chart that does not render the mode (octo-mesh-adapter charts before AB#10093, which ignore `dataPermissions.minimumWriteMode`) - such a workload keeps its running revision; upgrade those charts first.**
+
 ### Security (AB#10420)
 - **octo-mesh-communication-operator: `operator.assetRepositoryServiceUri`** - AB#10420 (security, follow-up of AB#10404): plain http to the asset repository URI is accepted only for `<service>.<namespace>(.<label>)*.svc.cluster.local`. A bare service name (`http://asset-repo/`) and a short `*.svc` name (`http://asset-repo.octo.svc/`) are refused now: they go through the DNS search domains of the node (`ndots:5`) and can resolve to an off-cluster host, which would receive the service-account token in clear text. No cluster uses them (every value is `*.svc.cluster.local` or https). Same rule in the operator, the mesh adapter, the adapter chart and the operator chart (octo-helm-core). Residual risk the URL cannot close: every name with fewer than `ndots` (5) dots, `<service>.<namespace>.svc.cluster.local` included, is first tried with the search domains of the pod and the node, also for an existing Service, so a search domain with a wildcard record can answer before the cluster DNS; an ExternalName Service under that name points at an external host. Prefer https; a cluster domain other than `cluster.local` needs https. The render fails for such a value (`src/octo-mesh/tests/render-tests.sh`, 9c).
 

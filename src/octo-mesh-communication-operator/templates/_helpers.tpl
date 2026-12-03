@@ -417,3 +417,28 @@ exhaustive. Shared by the allow-list checks and NOTES.txt of this chart. */ -}}
 true
 {{- end -}}
 {{- end }}
+
+{{- define "octo-mesh-operator.default-write-key-scan" -}}
+{{- /*
+AB#10093: walks the whole values tree (maps and lists, every depth, also outside operator) and fails the render on
+every key that looks like the default writer mode but is not operator.defaultWriteMode - lower-cased, every character
+other than a-z and 0-9 removed, containing "defaultwrit". So a value copied from the octo-mesh chart
+(dataPermissions.defaultWriteMode at the root), a nested or misspelled key fails instead of leaving every mesh adapter
+on the lower bound AuditOnly. Called with (dict "node" .Values "path" ""); renders nothing.
+*/ -}}
+{{- $path := .path }}
+{{- if kindIs "map" .node }}
+{{- range $k, $v := .node }}
+{{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
+{{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
+{{- if and (regexMatch "defaultwrit" (regexReplaceAll "[^a-z0-9]" (lower $k) "")) (ne $full "operator.defaultWriteMode") }}
+{{- fail (printf "%s is not a known value: the default writer mode of the workloads is set only by operator.defaultWriteMode (Off, AuditOnly or Enforce)" $full) }}
+{{- end }}
+{{- include "octo-mesh-operator.default-write-key-scan" (dict "node" $v "path" $full) }}
+{{- end }}
+{{- else if kindIs "slice" .node }}
+{{- range $i, $v := .node }}
+{{- include "octo-mesh-operator.default-write-key-scan" (dict "node" $v "path" (printf "%s[%d]" $path $i)) }}
+{{- end }}
+{{- end }}
+{{- end }}

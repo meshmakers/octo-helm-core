@@ -8,7 +8,8 @@
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452), operator workload allow-list (AB#10274 C),
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
-# platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274).
+# platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274),
+# default writer mode of the runtime engine (AB#10093).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -1024,5 +1025,99 @@ renders_fail "demo app tenantId with a quote fails"                   "must be a
 renders_fail "demo app defaultTenant with a quote fails"              "must be a tenant id" helm template t "$DEMO" --set-string 'defaultTenant=a"b'
 renders_fail "demo app tenantId with a placeholder fails"             "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=${X}'
 renders_fail "demo app tenantId with a slash fails"                   "must be a tenant id" helm template t "$DEMO" --set-string 'tenantId=a/b'
+
+
+# 31. AB#10093: default writer mode of the runtime engine, on every service that hosts the engine, chart default AuditOnly
+W=OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE
+AI=(--set services.aiServices.deploy=true --set services.aiServices.publicUri=https://ai.example.test)
+wmode() { grep -A1 "name: $W" <<<"$(dep "$1")" | grep -o 'value: "[A-Za-z]*"' | tr '\n' ' '; }
+wmodes() { echo "$(wmode asset-rep-services)$(wmode bot-services)$(wmode communication-controller-services)$(wmode ai-services)"; }
+wall() { local i; for i in 1 2 3 4; do printf 'value: "%s" ' "$1"; done; }
+OUT="$(render "${AI[@]}")"
+check "AB#10093 engine host deployments were found (test is not vacuous)" test -n "$(dep asset-rep-services)" -a -n "$(dep bot-services)" -a -n "$(dep communication-controller-services)" -a -n "$(dep ai-services)"
+check "default writer mode defaults to AuditOnly on the four engine hosts" test "$(wmodes)" = "$(wall AuditOnly)"
+check "default writer mode rendered exactly four times"          test "$(grep -c "name: $W" <<<"$OUT")" = 4
+for svc in identity platform-services; do
+  check "$svc deployment was found (test is not vacuous)"        test -n "$(dep "$svc")"
+  check "$svc deployment carries no default writer mode"          test -z "$(wmode "$svc")"
+done
+for m in Off AuditOnly Enforce; do
+  OUT="$(render "${AI[@]}" --set dataPermissions.defaultWriteMode=$m)"
+  check "global $m renders $m on the four engine hosts"          test "$(wmodes)" = "$(wall $m)"
+done
+OUT="$(render "${AI[@]}" --set-string 'dataPermissions.defaultWriteMode=')"
+check "global empty renders AuditOnly"                           test "$(wmodes)" = "$(wall AuditOnly)"
+OUT="$(render "${AI[@]}" --set dataPermissions.defaultWriteMode=null)"
+check "global null renders AuditOnly"                            test "$(wmodes)" = "$(wall AuditOnly)"
+OUT="$(render "${AI[@]}" --set dataPermissions.defaultWriteMode=Enforce --set services.communication.defaultWriteMode=AuditOnly)"
+check "per-service override wins (communication AuditOnly, rest Enforce)" test "$(wmodes)" = 'value: "Enforce" value: "Enforce" value: "AuditOnly" value: "Enforce" '
+OUT="$(render "${AI[@]}" --set services.assetRepository.defaultWriteMode=Enforce)"
+check "asset repository override Enforce, rest default AuditOnly" test "$(wmodes)" = 'value: "Enforce" value: "AuditOnly" value: "AuditOnly" value: "AuditOnly" '
+OUT="$(render "${AI[@]}" --set dataPermissions.defaultWriteMode=Enforce --set-string 'services.bot.defaultWriteMode=')"
+check "empty override takes the global value"                    test "$(wmode bot-services)" = 'value: "Enforce" '
+renders_fail "lower-case global value fails the render"          "dataPermissions.defaultWriteMode must be Off, AuditOnly or Enforce, got 'enforce'" render --set dataPermissions.defaultWriteMode=enforce
+renders_fail "boolean global value fails the render"             "dataPermissions.defaultWriteMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean 'true'" render --set dataPermissions.defaultWriteMode=true
+WFILE="$(mktemp)"
+printf 'dataPermissions:\n  defaultWriteMode: Off\n' > "$WFILE"
+renders_fail "unquoted Off in a values file fails with the quote hint" "got the YAML boolean 'false' (write \"Off\" in quotes)" render -f "$WFILE"
+printf 'services:\n  bot:\n    defaultWriteMode: Off\n' > "$WFILE"
+renders_fail "unquoted Off as an override fails with the quote hint" "services.bot.defaultWriteMode must be Off, AuditOnly or Enforce as a string" render -f "$WFILE"
+printf 'dataPermissions:\n  defaultWriteMode: "Off"\n' > "$WFILE"
+OUT="$(render "${AI[@]}" -f "$WFILE")"
+check "quoted Off in a values file renders Off"                  test "$(wmodes)" = "$(wall Off)"
+rm -f "$WFILE"
+renders_fail "number global value fails the render"              "dataPermissions.defaultWriteMode must be Off, AuditOnly or Enforce, got '1'" render --set dataPermissions.defaultWriteMode=1
+renders_fail "LogOnly (another gate's word) fails the render"    "dataPermissions.defaultWriteMode must be Off, AuditOnly or Enforce, got 'LogOnly'" render --set dataPermissions.defaultWriteMode=LogOnly
+renders_fail "dataPermissions not a map fails the render"        "dataPermissions must be a map with the key defaultWriteMode" render --set dataPermissions=Enforce
+renders_fail "invalid override fails the render"                 "services.bot.defaultWriteMode must be Off, AuditOnly or Enforce, got 'On'" render --set services.bot.defaultWriteMode=On
+renders_fail "invalid override on a service not deployed fails"  "services.aiServices.defaultWriteMode must be Off, AuditOnly or Enforce, got 'bogus'" render --set services.aiServices.defaultWriteMode=bogus
+renders_fail "invalid global fails with every engine host off"   "dataPermissions.defaultWriteMode must be Off, AuditOnly or Enforce, got 'nope'" render --set dataPermissions.defaultWriteMode=nope --set services.assetRepository.deploy=false --set services.bot.deploy=false --set services.communication.deploy=false
+renders_fail "override on identity fails the render"             "services.identity.defaultWriteMode is not supported: identity runs no write the default writer rule judges" render --set services.identity.defaultWriteMode=Enforce
+renders_fail "override on platform services fails the render"    "services.platformServices.defaultWriteMode is not supported" render --set services.platformServices.defaultWriteMode=Enforce
+renders_fail "misspelled override key fails the render"          "services.assetRepository.defaultWritesMode is not a known value" render --set services.assetRepository.defaultWritesMode=Enforce
+renders_fail "wrongly cased global key fails the render"         "dataPermissions.DefaultWriteMode is not a known value" render --set dataPermissions.DefaultWriteMode=Enforce
+renders_fail "config key path (defaultWriters.mode) fails the render" "dataPermissions.defaultWriters is not a known value" render --set dataPermissions.defaultWriters.mode=Enforce
+renders_fail "root-level defaultWriteMode fails the render"      "defaultWriteMode is not a known value" render --set defaultWriteMode=Enforce
+renders_fail "mode under tenantAuthorization fails the render"   "tenantAuthorization.defaultWriteMode is not a known value" render --set tenantAuthorization.defaultWriteMode=Enforce
+renders_fail "another key under dataPermissions fails the render" "dataPermissions.mode is not a known value" render --set dataPermissions.mode=Enforce
+renders_fail "dataPermissions.enforce fails the render"         "dataPermissions.enforce is not a known value" render --set dataPermissions.enforce=true
+renders_fail "dataPermissions false fails the render"           "dataPermissions must be a map with the key defaultWriteMode" render --set dataPermissions=false
+renders_fail "dataPermissions 0 fails the render"               "dataPermissions must be a map with the key defaultWriteMode" render --set dataPermissions=0
+OUT="$(render "${AI[@]}" --set dataPermissions=null)"
+check "dataPermissions null renders AuditOnly"                   test "$(wmodes)" = "$(wall AuditOnly)"
+WFILE="$(mktemp)"
+printf 'dataPermissions:\n  defaultWriteMode: Enforce\nservices:\n  aiServices:\n    defaultWriteMode: AuditOnly\n' > "$WFILE"
+OUT="$(render "${AI[@]}" -f "$WFILE")"
+check "values file: global Enforce with an aiServices override"  test "$(wmodes)" = 'value: "Enforce" value: "Enforce" value: "Enforce" value: "AuditOnly" '
+rm -f "$WFILE"
+
+
+# 31b. AB#10093: operator.defaultWriteMode -> OPERATOR__DEFAULTWRITEMODE (projected into every workload as
+# dataPermissions.defaultWriteMode). Empty by default: nothing rendered, the adapters keep the engine default.
+OD=OPERATOR__DEFAULTWRITEMODE
+OUT="$(op)"
+check "operator renders (defaultWriteMode test is not vacuous)"  grep -q '^kind: Deployment' <<<"$OUT"
+check "operator defaultWriteMode default: no env rendered"       bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OD"
+OUT="$(op --set-string operator.defaultWriteMode=)"
+check "operator defaultWriteMode empty: no env rendered"         bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OD"
+OUT="$(op --set operator.defaultWriteMode=null)"
+check "operator defaultWriteMode null: no env rendered"          bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OD"
+for m in Off AuditOnly Enforce; do
+  OUT="$(op --set operator.defaultWriteMode=$m)"
+  check "operator defaultWriteMode $m renders $m once"           test "$(grep -A1 "name: $OD\$" <<<"$OUT" | grep -c "value: \"$m\"")" = 1
+done
+renders_fail "operator defaultWriteMode lower case fails"        "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got 'enforce'" op --set operator.defaultWriteMode=enforce
+renders_fail "operator defaultWriteMode boolean fails"           "operator.defaultWriteMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean 'true'" op --set operator.defaultWriteMode=true
+renders_fail "operator defaultWriteMode unquoted Off fails with the hint" "got the YAML boolean 'false' (write \"Off\" in quotes)" op -f /dev/stdin <<<'operator: {defaultWriteMode: Off}'
+OUT="$(op -f /dev/stdin <<<'operator: {defaultWriteMode: "Off"}')"
+check "operator defaultWriteMode quoted Off renders Off"         test "$(grep -A1 "name: $OD\$" <<<"$OUT" | grep -c 'value: "Off"')" = 1
+renders_fail "operator defaultWriteMode LogOnly fails"           "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got 'LogOnly'" op --set operator.defaultWriteMode=LogOnly
+renders_fail "operator defaultWriteMode blank fails"             "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got ' '" op --set-string 'operator.defaultWriteMode= '
+renders_fail "operator misspelled defaultWritemode fails"        "operator.defaultWritemode is not a known value" op --set operator.defaultWritemode=Enforce
+renders_fail "operator default_write_mode fails"                 "operator.default_write_mode is not a known value" op --set operator.default_write_mode=Enforce
+renders_fail "operator: root dataPermissions.defaultWriteMode (copied from octo-mesh) fails" "dataPermissions.defaultWriteMode is not a known value" op --set dataPermissions.defaultWriteMode=Enforce
+renders_fail "operator: root defaultWriteMode fails"             "defaultWriteMode is not a known value" op --set defaultWriteMode=Enforce
+renders_fail "operator: mode nested below an operator child fails" "operator.clusterSecrets.defaultWriteMode is not a known value" op --set operator.clusterSecrets.defaultWriteMode=Enforce
+renders_fail "operator: mode inside a list item fails"           "extraItems[0].defaultWriteMode is not a known value" op -f /dev/stdin <<<'extraItems: [{defaultWriteMode: Enforce}]'
 
 exit $fail
