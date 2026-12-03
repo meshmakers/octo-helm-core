@@ -456,6 +456,14 @@ The client must be a confidential `client_credentials` client with scope `octo_a
 
 The operator asks the API server for a consistent watch start and falls back to classic list+watch (`resourceVersion=0`) on its own when the API server refuses it (AB#6898). Setting `operator.forceClassicWatch: true` starts in classic mode from the first request and logs a WARN at startup. It is an incident lever for a cluster known to refuse the consistent start, not a default: leave it `false` elsewhere. The value must be `true` or `false` (a string `"false"` stays off, anything else fails the render); changing it restarts the operator pod. Enabling it on a cluster is a separate decision per cluster.
 
+### Workload command concurrency (AB#10423)
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `operator.workloadCommandConcurrency` | `4` | `OPERATOR__WORKLOADCOMMANDCONCURRENCY` (rendered unless `null`) |
+
+How many workload commands (helm deploy, undeploy, scale) of different releases the operator runs at the same time; commands of one release always run one after the other. With a value above 1 one slot is kept for the workloads of new deployment sites, so other commands use value-1 slots. `1` runs every command one after the other, the behaviour before AB#10423: it is the per-cluster rollback lever. A whole number from 1 to 64; anything else fails the render. `null` renders nothing and the operator keeps its own default (4). The first upgrade to this chart adds the variable to the operator pod spec; changing the value restarts the operator pod. Needs an operator with AB#10423; older operators ignore the variable.
+
 ### Cluster default of the LLM gateway (AB#8452)
 
 | Value | Default | Environment variable |
