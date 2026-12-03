@@ -240,9 +240,15 @@ spec:
           assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
           DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).
           Invariant (6-tyr finding on PR #55): the adapter sends its service-account token to this URL, so it must be
-          https unless the host is cluster-internal: <name>.<...>.svc, <name>.<...>.svc.cluster.local or a bare service
-          name without dots (lower-case DNS labels, the first one starting with a letter so that integer or hex IPv4
-          literals such as 3405803783 or 0xcb007107 fail; optional numeric port). The scheme is matched case-sensitively, so
+          https unless the host is cluster-internal: <service>.<namespace>(.<label>)*.svc.cluster.local (lower-case DNS
+          labels, the first one starting with a letter so that integer or hex IPv4 literals such as 3405803783 or
+          0xcb007107 fail; optional numeric port). A bare service name and a short *.svc name are refused,
+          they go through the DNS search domains and can resolve off-cluster.
+          Residual risk the URL cannot close: every name with fewer than ndots (5) dots,
+          <service>.<namespace>.svc.cluster.local included, is first tried with the search domains of the pod and the
+          node, also for an existing Service, so a search domain with a wildcard record can answer before the cluster
+          DNS; an ExternalName Service under that name points at an external host. Prefer https; a cluster domain
+          other than cluster.local needs https. The scheme is matched case-sensitively, so
           HTTP:// fails. The authority is a host name or IPv4 of [A-Za-z0-9.-] plus an optional numeric port, so a
           backslash, control characters, an empty host or an IPv6 literal fail for https too (Tyr low finding on #55:
           parsers must not disagree about the host). The error messages never print the value (it could carry user info).
@@ -254,8 +260,8 @@ spec:
         {{- end }}
         {{- if hasPrefix "http://" $assetRepoUri }}
         {{- $assetRepoHost := regexReplaceAll ":[0-9]+$" (regexReplaceAll "^http://([^/]+).*$" $assetRepoUri "${1}") "" }}
-        {{- if not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?((\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\\.svc(\\.cluster\\.local)?)?$" $assetRepoHost) }}
-        {{- fail "operator.assetRepositoryServiceUri must use https unless the host is cluster-internal (*.svc, *.svc.cluster.local or a bare service name): the adapter sends its service-account token there (value not shown)" }}
+        {{- if not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+\\.svc\\.cluster\\.local$" $assetRepoHost) }}
+        {{- fail "operator.assetRepositoryServiceUri must use https unless the host is cluster-internal (<service>.<namespace>.svc.cluster.local): the adapter sends its service-account token there (value not shown)" }}
         {{- end }}
         {{- end }}
         - name: OPERATOR__ASSETREPOSITORYSERVICEURI
