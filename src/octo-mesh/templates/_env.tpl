@@ -1222,7 +1222,8 @@ true
 
 {{- define "octo-mesh.default-write-services" -}}
 {{- /* AB#10093: the services of this chart that host the runtime engine and so run its default writer rule
-(DataPermissions:DefaultWriters:Mode). identity, platformServices and studio host no engine. */ -}}
+(DataPermissions:DefaultWriters:Mode). identity and platformServices host the engine but write only through system
+sessions, which the rule never judges (it judges non-system callers only); studio hosts none. */ -}}
 {{- list "assetRepository" "bot" "communication" "aiServices" | toJson }}
 {{- end }}
 
@@ -1254,7 +1255,7 @@ Misplaced or misspelled keys are caught by "octo-mesh.gate-key-scan".
 {{- if not (or (kindIs "invalid" $override) (and (kindIs "string" $override) (eq $override ""))) }}
 {{- $key := printf "services.%s.defaultWriteMode" $name }}
 {{- if not (has $name $services) }}
-{{- fail (printf "%s is not supported: %s hosts no runtime engine (supported: %s)" $key $name (join ", " $services)) }}
+{{- fail (printf "%s is not supported: %s runs no write the default writer rule judges (supported: %s)" $key $name (join ", " $services)) }}
 {{- end }}
 {{- include "octo-mesh.default-write-mode-bool-check" (dict "key" $key "mode" $override) }}
 {{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" $key "mode" $override "env" "-" "allowed" $allowed "default" "AuditOnly") }}

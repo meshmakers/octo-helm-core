@@ -1063,7 +1063,7 @@ renders_fail "dataPermissions not a map fails the render"        "dataPermission
 renders_fail "invalid override fails the render"                 "services.bot.defaultWriteMode must be Off, AuditOnly or Enforce, got 'On'" render --set services.bot.defaultWriteMode=On
 renders_fail "invalid override on a service not deployed fails"  "services.aiServices.defaultWriteMode must be Off, AuditOnly or Enforce, got 'bogus'" render --set services.aiServices.defaultWriteMode=bogus
 renders_fail "invalid global fails with every engine host off"   "dataPermissions.defaultWriteMode must be Off, AuditOnly or Enforce, got 'nope'" render --set dataPermissions.defaultWriteMode=nope --set services.assetRepository.deploy=false --set services.bot.deploy=false --set services.communication.deploy=false
-renders_fail "override on identity fails the render"             "services.identity.defaultWriteMode is not supported: identity hosts no runtime engine" render --set services.identity.defaultWriteMode=Enforce
+renders_fail "override on identity fails the render"             "services.identity.defaultWriteMode is not supported: identity runs no write the default writer rule judges" render --set services.identity.defaultWriteMode=Enforce
 renders_fail "override on platform services fails the render"    "services.platformServices.defaultWriteMode is not supported" render --set services.platformServices.defaultWriteMode=Enforce
 renders_fail "misspelled override key fails the render"          "services.assetRepository.defaultWritesMode is not a known value" render --set services.assetRepository.defaultWritesMode=Enforce
 renders_fail "wrongly cased global key fails the render"         "dataPermissions.DefaultWriteMode is not a known value" render --set dataPermissions.DefaultWriteMode=Enforce
@@ -1106,5 +1106,9 @@ renders_fail "operator defaultWriteMode LogOnly fails"           "operator.defau
 renders_fail "operator defaultWriteMode blank fails"             "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got ' '" op --set-string 'operator.defaultWriteMode= '
 renders_fail "operator misspelled defaultWritemode fails"        "operator.defaultWritemode is not a known value" op --set operator.defaultWritemode=Enforce
 renders_fail "operator default_write_mode fails"                 "operator.default_write_mode is not a known value" op --set operator.default_write_mode=Enforce
+renders_fail "operator: root dataPermissions.defaultWriteMode (copied from octo-mesh) fails" "dataPermissions.defaultWriteMode is not a known value" op --set dataPermissions.defaultWriteMode=Enforce
+renders_fail "operator: root defaultWriteMode fails"             "defaultWriteMode is not a known value" op --set defaultWriteMode=Enforce
+renders_fail "operator: mode nested below an operator child fails" "operator.clusterSecrets.defaultWriteMode is not a known value" op --set operator.clusterSecrets.defaultWriteMode=Enforce
+renders_fail "operator: mode inside a list item fails"           "extraItems[0].defaultWriteMode is not a known value" op -f /dev/stdin <<<'extraItems: [{defaultWriteMode: Enforce}]'
 
 exit $fail
