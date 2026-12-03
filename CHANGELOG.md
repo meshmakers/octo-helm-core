@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added (AB#10093)
+- **octo-mesh: value `dataPermissions.defaultWriteMode`** (`Off`, `AuditOnly` or `Enforce`, chart default `AuditOnly`,
+  the engine default), rendered as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE` on every service that hosts the runtime
+  engine: assetRepository, bot, communication and aiServices. It sets the mode of the engine's default writer rule
+  (octo-construction-kit-engine AB#10093): a caller without a role of the type's writer set may not write an entity of a
+  type no enforced data policy governs, and REST `Models/ImportRt` needs DataModelManagement or TenantManagement.
+  `AuditOnly` logs every write `Enforce` would refuse and refuses nothing; `Off` is the emergency exit. Per-service
+  override `services.<service>.defaultWriteMode` (unset or `""` takes the global value) to roll one service back alone.
+  An invalid value, a YAML boolean or number, an override on a service without the engine (identity, platformServices,
+  studio) and a misplaced or misspelled key anywhere in the values tree fail the render. The default pod specs of the
+  four services gain the variable (rendered `AuditOnly`, no behaviour change); services built before AB#10093 ignore
+  it. Set `Enforce` per cluster only after a clean AuditOnly log. Render tests in `src/octo-mesh/tests/render-tests.sh`
+  (31).
+
 ### Added (AB#10423)
 - **octo-mesh-communication-operator: value `operator.workloadCommandConcurrency`** (default `4`), rendered as
   `OPERATOR__WORKLOADCOMMANDCONCURRENCY`: how many workload commands (helm deploy, undeploy, scale) of different releases

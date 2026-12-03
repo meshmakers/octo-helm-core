@@ -326,6 +326,34 @@ Switch per cluster only after the 7-day log query names no legitimate client wit
 AB#9310 (values in `octo-mesh-deployment`). Rollback: set the value back to `false` and roll the asset repository
 deployment.
 
+### Default writer rule of the runtime engine (AB#10093)
+
+The runtime engine lets a caller (user or client) write an entity of a type that no enforced data policy governs only
+with a role of the type's writer set (TenantManagement, Development, DataModelManagement, CommunicationManagement;
+DashboardManagement for System.UI, BotManagement for System.Bot, ReportingManagement for System.Reporting). Writes
+through a `writeAccess` channel stay role-free; an admission by principal kind alone needs the role too. REST
+`Models/ImportRt` needs DataModelManagement or TenantManagement under the same mode. Details: octo-construction-kit-engine
+`docs/data-permissions.md`. The chart renders the mode explicitly on every service that hosts the engine:
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `dataPermissions.defaultWriteMode` = `Off` \| `AuditOnly` \| `Enforce` | `AuditOnly` | `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE` |
+| `services.<service>.defaultWriteMode` (`assetRepository`, `bot`, `communication`, `aiServices`) | unset = the global value | same variable, on that service only |
+
+`AuditOnly` (the default, identical to the engine's default) refuses nothing and logs every write `Enforce` would refuse
+(`DataPermissions.DefaultWriteViolation` with subject, principal kind, roles, type, operation and path). `Enforce` refuses
+it (message 178 `RtDefaultWriteDenied`; ImportRt answers 403 `ImportRtRoleRequired`). `Off` is the emergency exit and
+hides the inventory. An unset, null or empty value renders `AuditOnly`; any other value, also a YAML boolean or number,
+fails the render, also when the service is not deployed. An override on identity, platformServices or studio (no
+engine) fails the render, and the values tree is scanned like the gates above: a key containing `defaultwrit` (ignoring
+casing and separators) anywhere but at the two legal paths fails it, e.g. `dataPermissions.defaultWriters.mode` (the
+configuration key path). The MCP service (octo-helm-pro chart `octo-mesh-mcp`) and the mesh adapter (chart in
+octo-mesh-adapter, set by the communication operator) carry the same value in their own charts; set all of them per
+cluster.
+
+Switch a cluster to `Enforce` only after a clean AuditOnly log (values in `octo-mesh-deployment`); staging-1, prod-1 and
+prod-2 need the developer's go. Rollback: set the value back to `AuditOnly` and roll the services.
+
 ### Runtime query time limit (AB#8897)
 
 The asset repository sends every runtime-entity query and count (by type, by id, by type with navigation, by CK

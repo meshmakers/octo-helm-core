@@ -166,6 +166,16 @@ operator:
   # AnthropicAiQuery@1 with keySource: Central fails closed. Anything but an absolute http(s) URL without user info, query or fragment fails the render.
   llmGatewayUrl: ""
 
+  # Mode of the runtime engine's default writer rule in the workloads of this cluster (AB#10093,
+  # octo-construction-kit-engine DataPermissions:DefaultWriters:Mode): Off, AuditOnly or Enforce. Projected into each
+  # workload's Helm values as `dataPermissions.defaultWriteMode`, which the mesh adapter renders as
+  # OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE; a per-adapter ValueOverride (Path dataPermissions.defaultWriteMode)
+  # still wins. Set it to the same mode as the octo-mesh chart's dataPermissions.defaultWriteMode. Empty (default)
+  # renders nothing and the adapters keep the engine default AuditOnly; any other value (also a YAML boolean or number)
+  # fails the render. Setting or changing it changes the desired state of every workload on the cluster, so the next
+  # reconciliation redeploys each of them once. Needs an operator with AB#10093; an older operator ignores it.
+  defaultWriteMode: ""
+
   # Base URI of the asset repository services the adapters reach (AB#9563), set per cluster from the cluster's asset
   # repository URL, e.g. "http://octo-mesh-asset-rep-services.octo.svc.cluster.local/" (the octo-mesh chart's service
   # <release>-asset-rep-services in namespace octo, port 80); edge clusters use the central public https URL. Projected into each workload's Helm values as
