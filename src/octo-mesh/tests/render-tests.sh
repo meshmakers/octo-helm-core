@@ -1070,6 +1070,12 @@ renders_fail "wrongly cased global key fails the render"         "dataPermission
 renders_fail "config key path (defaultWriters.mode) fails the render" "dataPermissions.defaultWriters is not a known value" render --set dataPermissions.defaultWriters.mode=Enforce
 renders_fail "root-level defaultWriteMode fails the render"      "defaultWriteMode is not a known value" render --set defaultWriteMode=Enforce
 renders_fail "mode under tenantAuthorization fails the render"   "tenantAuthorization.defaultWriteMode is not a known value" render --set tenantAuthorization.defaultWriteMode=Enforce
+renders_fail "another key under dataPermissions fails the render" "dataPermissions.mode is not a known value" render --set dataPermissions.mode=Enforce
+renders_fail "dataPermissions.enforce fails the render"         "dataPermissions.enforce is not a known value" render --set dataPermissions.enforce=true
+renders_fail "dataPermissions false fails the render"           "dataPermissions must be a map with the key defaultWriteMode" render --set dataPermissions=false
+renders_fail "dataPermissions 0 fails the render"               "dataPermissions must be a map with the key defaultWriteMode" render --set dataPermissions=0
+OUT="$(render "${AI[@]}" --set dataPermissions=null)"
+check "dataPermissions null renders AuditOnly"                   test "$(wmodes)" = "$(wall AuditOnly)"
 WFILE="$(mktemp)"
 printf 'dataPermissions:\n  defaultWriteMode: Enforce\nservices:\n  aiServices:\n    defaultWriteMode: AuditOnly\n' > "$WFILE"
 OUT="$(render "${AI[@]}" -f "$WFILE")"
@@ -1098,5 +1104,7 @@ OUT="$(op -f /dev/stdin <<<'operator: {defaultWriteMode: "Off"}')"
 check "operator defaultWriteMode quoted Off renders Off"         test "$(grep -A1 "name: $OD\$" <<<"$OUT" | grep -c 'value: "Off"')" = 1
 renders_fail "operator defaultWriteMode LogOnly fails"           "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got 'LogOnly'" op --set operator.defaultWriteMode=LogOnly
 renders_fail "operator defaultWriteMode blank fails"             "operator.defaultWriteMode must be Off, AuditOnly or Enforce, got ' '" op --set-string 'operator.defaultWriteMode= '
+renders_fail "operator misspelled defaultWritemode fails"        "operator.defaultWritemode is not a known value" op --set operator.defaultWritemode=Enforce
+renders_fail "operator default_write_mode fails"                 "operator.default_write_mode is not a known value" op --set operator.default_write_mode=Enforce
 
 exit $fail

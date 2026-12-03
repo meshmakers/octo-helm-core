@@ -1235,9 +1235,17 @@ Misplaced or misspelled keys are caught by "octo-mesh.gate-key-scan".
 */ -}}
 {{- $services := include "octo-mesh.default-write-services" . | fromJsonArray }}
 {{- $allowed := list "Off" "AuditOnly" "Enforce" }}
-{{- $dp := .Values.dataPermissions | default dict }}
+{{- $dp := .Values.dataPermissions }}
+{{- if or (kindIs "invalid" $dp) (and (kindIs "string" $dp) (eq $dp "")) }}
+{{- $dp = dict }}
+{{- end }}
 {{- if not (kindIs "map" $dp) }}
 {{- fail (printf "dataPermissions must be a map with the key defaultWriteMode, got '%v'" $dp) }}
+{{- end }}
+{{- range $k, $_ := $dp }}
+{{- if ne $k "defaultWriteMode" }}
+{{- fail (printf "dataPermissions.%s is not a known value: the default writer mode is set only by dataPermissions.defaultWriteMode (Off, AuditOnly or Enforce)" $k) }}
+{{- end }}
 {{- end }}
 {{- include "octo-mesh.default-write-mode-bool-check" (dict "key" "dataPermissions.defaultWriteMode" "mode" (dig "defaultWriteMode" nil $dp)) }}
 {{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" "dataPermissions.defaultWriteMode" "mode" (dig "defaultWriteMode" nil $dp) "env" "-" "allowed" $allowed "default" "AuditOnly") }}

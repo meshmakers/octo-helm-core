@@ -223,6 +223,11 @@ spec:
           default AuditOnly); any other value must be Off, AuditOnly or Enforce as a string, so a typo, a YAML boolean or
           a number fails the render instead of silently projecting nothing.
         */}}
+        {{- range $k, $_ := .Values.operator }}
+        {{- if and (regexMatch "defaultwrit" (regexReplaceAll "[^a-z0-9]" (lower $k) "")) (ne $k "defaultWriteMode") }}
+        {{- fail (printf "operator.%s is not a known value: the default writer mode of the workloads is set only by operator.defaultWriteMode (Off, AuditOnly or Enforce)" $k) }}
+        {{- end }}
+        {{- end }}
         {{- $defaultWriteMode := .Values.operator.defaultWriteMode }}
         {{- if kindIs "bool" $defaultWriteMode }}
         {{- fail (printf "operator.defaultWriteMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean '%v' (write \"Off\" in quotes)" $defaultWriteMode) }}

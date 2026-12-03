@@ -13,8 +13,14 @@
   An invalid value, a YAML boolean or number, an override on a service without the engine (identity, platformServices,
   studio) and a misplaced or misspelled key anywhere in the values tree fail the render. The default pod specs of the
   four services gain the variable (rendered `AuditOnly`, no behaviour change); services built before AB#10093 ignore
-  it. Set `Enforce` per cluster only after a clean AuditOnly log. Render tests in `src/octo-mesh/tests/render-tests.sh`
-  (31).
+  it. Set `Enforce` per cluster only after a clean AuditOnly log. Another key under `dataPermissions` and a
+  `dataPermissions` that is not a map fail the render too. Render tests in `src/octo-mesh/tests/render-tests.sh` (31).
+- **octo-mesh-communication-operator: value `operator.defaultWriteMode`** (default empty), rendered as
+  `OPERATOR__DEFAULTWRITEMODE` only when set: the operator (AB#10093) projects it into every workload as
+  `dataPermissions.defaultWriteMode`, which the mesh adapter renders as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE`; a
+  per-adapter ValueOverride wins. Set it to the same mode as `dataPermissions.defaultWriteMode`, or the adapters stay on
+  AuditOnly. An invalid value, a YAML boolean and a misspelled `defaultwrit…` key under `operator` fail the render;
+  setting or changing it redeploys every workload once. Render tests (31b).
 
 ### Added (AB#10423)
 - **octo-mesh-communication-operator: value `operator.workloadCommandConcurrency`** (default `4`), rendered as
