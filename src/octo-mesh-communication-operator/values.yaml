@@ -173,11 +173,16 @@ operator:
   # DeployPipeline@1 node then deploys through the CK method Pipeline.Deploy-1 instead of the REST call. A per-adapter
   # ValueOverride (Path assetRepositoryServiceUri) still wins. Empty (default) renders nothing: the REST call stays.
   # Anything but an absolute http(s) URL without user info, query or fragment fails the render. The adapter sends its
-  # service-account token to this URL, so plain http is accepted only for a cluster-internal host (*.svc,
-  # *.svc.cluster.local or a bare service name without dots that starts with a letter); a public host (edge clusters)
-  # needs https. The host is a name or IPv4 of letters, digits, '.' and '-' with an optional numeric port (no IPv6
+  # service-account token to this URL, so plain http is accepted only for a cluster-internal host
+  # <service>.<namespace>.svc.cluster.local (no bare service name, no short *.svc name; they can resolve
+  # off-cluster through the DNS search domains); a public host (edge clusters) needs https. The host is a name or IPv4 of letters, digits, '.' and '-' with an optional numeric port (no IPv6
   # literal). The render error never prints the value. Setting or changing the value changes the desired state of
   # every workload on the cluster, so the next reconciliation redeploys each of them once.
+  # Residual risk the URL cannot close: every name with fewer than ndots (5) dots,
+  # <service>.<namespace>.svc.cluster.local included, is first tried with the search domains of the pod and the node,
+  # also for an existing Service, so a search domain with a wildcard record can answer before the cluster DNS; an
+  # ExternalName Service under that name points at an external host. Prefer https; a cluster domain other than
+  # cluster.local needs https.
   assetRepositoryServiceUri: ""
 
   # Public URI of the identity service issuing the access tokens that secured
