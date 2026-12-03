@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security (AB#10420)
+- **octo-mesh-communication-operator: `operator.assetRepositoryServiceUri`** - AB#10420 (security, follow-up of AB#10404): plain http to the asset repository URI is accepted only for `<service>.<namespace>(.<label>)*.svc.cluster.local`. A bare service name (`http://asset-repo/`) and a short `*.svc` name (`http://asset-repo.octo.svc/`) are refused now: they go through the DNS search domains of the node (`ndots:5`) and can resolve to an off-cluster host, which would receive the service-account token in clear text. No cluster uses them (every value is `*.svc.cluster.local` or https). Same rule in the operator, the mesh adapter, the adapter chart and the operator chart (octo-helm-core). Residual risks the URL cannot show: an ExternalName Service under that name, the search-domain lookup of a Service that does not exist, and a cluster domain other than `cluster.local` (needs https). The render fails for such a value (`src/octo-mesh/tests/render-tests.sh`, 9c).
+
 ### Added (AB#10423)
 - **octo-mesh-communication-operator: value `operator.workloadCommandConcurrency`** (default `4`), rendered as
   `OPERATOR__WORKLOADCOMMANDCONCURRENCY`: how many workload commands (helm deploy, undeploy, scale) of different releases
