@@ -175,7 +175,7 @@ operator:
   # renders nothing and the adapters keep the engine default AuditOnly; any other value (also a YAML boolean or number)
   # fails the render. Setting or changing it changes the desired state of every workload on the cluster, so the next
   # reconciliation redeploys each of them once. Needs an operator with AB#10093; an older operator ignores it.
-  # Breaking with Enforce: the operator refuses the deploy of every adapter workload whose chart does not render the
+  # Breaking with Enforce: the operator refuses the deploy of every workload of the octo-mesh-adapter chart that does not render the
   # mode (octo-mesh-adapter charts before AB#10093, which ignore dataPermissions.minimumWriteMode); such a workload
   # keeps its running revision. Upgrade those charts first.
   defaultWriteMode: ""
