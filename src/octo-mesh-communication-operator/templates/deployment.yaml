@@ -218,8 +218,9 @@ spec:
         {{- end }}
         {{- /*
           AB#10093: mode of the runtime engine's default writer rule in the workloads (the mesh adapter hosts the
-          engine), projected by the operator into every workload's values as dataPermissions.defaultWriteMode (lowest
-          layer; a per-adapter ValueOverride wins). Unset, null or "" renders nothing (the adapters keep the engine
+          engine), projected by the operator into every workload's values as dataPermissions.defaultWriteMode and passed as
+          the lower bound (--set dataPermissions.minimumWriteMode): a per-adapter ValueOverride may raise the mode, never
+          lower it. Unset, null or "" renders nothing (the adapters keep the engine
           default AuditOnly); any other value must be Off, AuditOnly or Enforce as a string, so a typo, a YAML boolean or
           a number fails the render instead of silently projecting nothing.
         */}}
