@@ -180,6 +180,24 @@ operator:
   # keeps its running revision. Upgrade those charts first.
   defaultWriteMode: ""
 
+  # Mode of the engine's per-type writer sets in the workloads of this cluster (AB#10577,
+  # octo-construction-kit-engine DataPermissions:DefaultWriters:TypeRolesMode): Off, AuditOnly or Enforce. With
+  # Enforce a mesh adapter writes the deploy-deciding System.Communication types (DeployableWorkload and derived,
+  # DeploymentSite, HelmRepositoryConfiguration, ServiceAccountConfiguration) only for a caller with
+  # CommunicationManagement or TenantManagement (message 179). Projected into each workload's Helm values as
+  # `dataPermissions.typeRolesMode`, which the mesh adapter renders as OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE,
+  # and passed as every mesh adapter's lower bound (--set dataPermissions.minimumTypeRolesMode): a per-adapter
+  # ValueOverride (Path dataPermissions.typeRolesMode) may raise the mode, never lower it, so this is the only roll-back
+  # lever for the adapters. Set it to the same mode as the octo-mesh chart's dataPermissions.typeRolesMode.
+  # Empty (default) renders nothing: the operator projects nothing, passes no bound, and the adapters keep the engine
+  # default AuditOnly. Any other value (also a YAML boolean or number) fails the render. Setting or changing it changes
+  # the desired state of every mesh adapter workload, so the next reconciliation redeploys each once. Needs an operator
+  # with AB#10577; an older operator ignores it. Breaking: once set, the operator refuses the deploy of every workload of
+  # an octo-mesh-adapter chart without AB#10577 (an AB#10093 chart refuses the unknown key dataPermissions.typeRolesMode,
+  # an older chart renders no mode, which an Enforce bound refuses); such a workload keeps its running revision.
+  # Upgrade those charts first.
+  typeRolesMode: ""
+
   # Base URI of the asset repository services the adapters reach (AB#9563), set per cluster from the cluster's asset
   # repository URL, e.g. "http://octo-mesh-asset-rep-services.octo.svc.cluster.local/" (the octo-mesh chart's service
   # <release>-asset-rep-services in namespace octo, port 80); edge clusters use the central public https URL. Projected into each workload's Helm values as

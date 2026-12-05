@@ -1120,4 +1120,134 @@ renders_fail "operator: root defaultWriteMode fails"             "defaultWriteMo
 renders_fail "operator: mode nested below an operator child fails" "operator.clusterSecrets.defaultWriteMode is not a known value" op --set operator.clusterSecrets.defaultWriteMode=Enforce
 renders_fail "operator: mode inside a list item fails"           "extraItems[0].defaultWriteMode is not a known value" op -f /dev/stdin <<<'extraItems: [{defaultWriteMode: Enforce}]'
 
+
+# 32. AB#10577: mode of the per-type writer sets (OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE) on the engine hosts
+# and the communication write authorization (OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE) on asset repository and
+# communication controller. Unset renders nothing (engine default AuditOnly, service default LogOnly).
+T=OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE
+C=OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE
+tmode() { grep -A1 "name: $T" <<<"$(dep "$1")" | grep -o 'value: "[A-Za-z]*"' | tr '\n' ' '; }
+tmodes() { echo "$(tmode asset-rep-services)|$(tmode bot-services)|$(tmode communication-controller-services)|$(tmode ai-services)"; }
+tall() { local i; for i in 1 2 3; do printf 'value: "%s" |' "$1"; done; printf 'value: "%s" ' "$1"; }
+cmode() { grep -A1 "name: $C" <<<"$(dep "$1")" | grep -o 'value: "[A-Za-z]*"' | tr '\n' ' '; }
+OUT="$(render "${AI[@]}")"
+check "AB#10577 engine host deployments were found (test is not vacuous)" test -n "$(dep asset-rep-services)" -a -n "$(dep bot-services)" -a -n "$(dep communication-controller-services)" -a -n "$(dep ai-services)"
+check "type roles mode default: no variable anywhere"             bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$T"
+check "communication write authorization default: no variable"   bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$C"
+check "AB#10093 default writer mode still rendered four times"    test "$(grep -c "name: $W" <<<"$OUT")" = 4
+for m in Off AuditOnly Enforce; do
+  OUT="$(render "${AI[@]}" --set dataPermissions.typeRolesMode=$m)"
+  check "type roles global $m renders $m on the four engine hosts" test "$(tmodes)" = "$(tall $m)"
+  check "type roles global $m rendered exactly four times"        test "$(grep -c "name: $T" <<<"$OUT")" = 4
+done
+OUT="$(render "${AI[@]}" --set dataPermissions.typeRolesMode=Enforce)"
+for svc in identity platform-services; do
+  check "$svc deployment carries no type roles mode"               test -z "$(tmode "$svc")"
+done
+check "type roles Enforce leaves the default writer mode AuditOnly" test "$(wmodes)" = "$(wall AuditOnly)"
+OUT="$(render "${AI[@]}" --set-string 'dataPermissions.typeRolesMode=')"
+check "type roles global empty renders nothing"                   bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$T"
+OUT="$(render "${AI[@]}" --set dataPermissions.typeRolesMode=null)"
+check "type roles global null renders nothing"                    bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$T"
+OUT="$(render "${AI[@]}" --set dataPermissions.typeRolesMode=Enforce --set services.communication.typeRolesMode=AuditOnly)"
+check "type roles per-service override wins (communication AuditOnly)" test "$(tmodes)" = 'value: "Enforce" |value: "Enforce" |value: "AuditOnly" |value: "Enforce" '
+OUT="$(render "${AI[@]}" --set services.assetRepository.typeRolesMode=Enforce)"
+check "type roles override without global: only the asset repository" test "$(tmodes)" = 'value: "Enforce" |||'
+OUT="$(render "${AI[@]}" --set dataPermissions.typeRolesMode=Enforce --set-string 'services.bot.typeRolesMode=')"
+check "type roles empty override takes the global value"          test "$(tmode bot-services)" = 'value: "Enforce" '
+WFILE="$(mktemp)"
+printf 'dataPermissions:\n  typeRolesMode: "Off"\n' > "$WFILE"
+OUT="$(render "${AI[@]}" -f "$WFILE")"
+check "type roles quoted Off in a values file renders Off"        test "$(tmodes)" = "$(tall Off)"
+printf 'dataPermissions:\n  typeRolesMode: Off\n' > "$WFILE"
+renders_fail "type roles unquoted Off fails with the quote hint"  "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean 'false' (write \"Off\" in quotes)" render -f "$WFILE"
+printf 'services:\n  bot:\n    typeRolesMode: Off\n' > "$WFILE"
+renders_fail "type roles unquoted Off as an override fails"       "services.bot.typeRolesMode must be Off, AuditOnly or Enforce as a string" render -f "$WFILE"
+rm -f "$WFILE"
+renders_fail "type roles lower-case global fails"                 "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce, got 'enforce'" render --set dataPermissions.typeRolesMode=enforce
+renders_fail "type roles boolean global fails"                    "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean 'true'" render --set dataPermissions.typeRolesMode=true
+renders_fail "type roles number global fails"                     "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce, got '2'" render --set dataPermissions.typeRolesMode=2
+renders_fail "type roles LogOnly (another gate's word) fails"     "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce, got 'LogOnly'" render --set dataPermissions.typeRolesMode=LogOnly
+renders_fail "type roles blank global fails"                      "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce, got ' '" render --set-string 'dataPermissions.typeRolesMode= '
+renders_fail "type roles invalid override fails"                  "services.bot.typeRolesMode must be Off, AuditOnly or Enforce, got 'On'" render --set services.bot.typeRolesMode=On
+renders_fail "type roles invalid global fails with every engine host off" "dataPermissions.typeRolesMode must be Off, AuditOnly or Enforce, got 'nope'" render --set dataPermissions.typeRolesMode=nope --set services.assetRepository.deploy=false --set services.bot.deploy=false --set services.communication.deploy=false
+renders_fail "type roles invalid override on a service not deployed fails" "services.aiServices.typeRolesMode must be Off, AuditOnly or Enforce, got 'bogus'" render --set services.aiServices.typeRolesMode=bogus
+renders_fail "type roles override on identity fails"              "services.identity.typeRolesMode is not supported: identity runs no write the per-type writer sets judge" render --set services.identity.typeRolesMode=Enforce
+renders_fail "type roles override on platform services fails"     "services.platformServices.typeRolesMode is not supported" render --set services.platformServices.typeRolesMode=Enforce
+renders_fail "type roles misspelled override key fails"           "services.assetRepository.typeRoleMode is not a known value" render --set services.assetRepository.typeRoleMode=Enforce
+renders_fail "type roles wrongly cased global key fails"          "dataPermissions.TypeRolesMode is not a known value" render --set dataPermissions.TypeRolesMode=Enforce
+renders_fail "type roles config key path (defaultWriters.typeRolesMode) fails" "dataPermissions.defaultWriters is not a known value" render --set dataPermissions.defaultWriters.typeRolesMode=Enforce
+renders_fail "type roles at the root fails"                       "typeRolesMode is not a known value" render --set typeRolesMode=Enforce
+renders_fail "type roles under tenantAuthorization fails"         "tenantAuthorization.typeRolesMode is not a known value" render --set tenantAuthorization.typeRolesMode=Enforce
+renders_fail "type roles inside a list item fails"                "extraItems[0].typeRolesMode is not a known value" render -f /dev/stdin <<<'extraItems: [{typeRolesMode: Enforce}]'
+renders_fail "type roles shortened key (typeRoles) fails"          "services.assetRepository.typeRoles is not a known value" render --set services.assetRepository.typeRoles=Enforce
+
+OUT="$(render "${AI[@]}" --set communicationWriteAuthorization.mode=Enforce)"
+check "communication write authorization Enforce on the asset repository" test "$(cmode asset-rep-services)" = 'value: "Enforce" '
+check "communication write authorization Enforce on the communication controller" test "$(cmode communication-controller-services)" = 'value: "Enforce" '
+check "communication write authorization rendered exactly twice"  test "$(grep -c "name: $C" <<<"$OUT")" = 2
+for svc in bot-services ai-services identity platform-services; do
+  check "$svc carries no communication write authorization"       test -z "$(cmode "$svc")"
+done
+check "communication Enforce leaves the type roles mode unset"    bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$T"
+OUT="$(render "${AI[@]}" --set communicationWriteAuthorization.mode=LogOnly)"
+check "communication write authorization LogOnly renders LogOnly twice" test "$(cmode asset-rep-services)$(cmode communication-controller-services)" = 'value: "LogOnly" value: "LogOnly" '
+OUT="$(render "${AI[@]}" --set-string 'communicationWriteAuthorization.mode=')"
+check "communication write authorization empty renders nothing"  bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$C"
+OUT="$(render "${AI[@]}" --set communicationWriteAuthorization=null)"
+check "communication write authorization null renders nothing"   bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$C"
+renders_fail "communication mode lower-case fails"                "communicationWriteAuthorization.mode must be LogOnly or Enforce, got 'enforce'" render --set communicationWriteAuthorization.mode=enforce
+renders_fail "communication mode AuditOnly (another gate's word) fails" "communicationWriteAuthorization.mode must be LogOnly or Enforce, got 'AuditOnly'" render --set communicationWriteAuthorization.mode=AuditOnly
+renders_fail "communication mode boolean fails"                   "communicationWriteAuthorization.mode must be LogOnly or Enforce as a string, got the YAML boolean 'true'" render --set communicationWriteAuthorization.mode=true
+renders_fail "communication mode number fails"                    "communicationWriteAuthorization.mode must be LogOnly or Enforce, got '1'" render --set communicationWriteAuthorization.mode=1
+renders_fail "communication mode fails with both readers off"     "communicationWriteAuthorization.mode must be LogOnly or Enforce, got 'nope'" render --set communicationWriteAuthorization.mode=nope --set services.assetRepository.deploy=false --set services.communication.deploy=false
+renders_fail "communicationWriteAuthorization not a map fails"    "communicationWriteAuthorization must be a map with the key mode" render --set communicationWriteAuthorization=Enforce
+renders_fail "communicationWriteAuthorization false fails"        "communicationWriteAuthorization must be a map with the key mode" render --set communicationWriteAuthorization=false
+renders_fail "another key under communicationWriteAuthorization fails" "communicationWriteAuthorization.enforce is not a known value" render --set communicationWriteAuthorization.enforce=true
+renders_fail "wrongly cased communication key fails"              "communicationWriteAuthorization.Mode is not a known value" render --set communicationWriteAuthorization.Mode=Enforce
+renders_fail "communication key below a service fails"            "services.communication.communicationWriteAuthorization is not a known value" render --set services.communication.communicationWriteAuthorization.mode=Enforce
+renders_fail "config key spelling at the root (CommunicationWriteAuthorization) fails" "CommunicationWriteAuthorization is not a known value" render --set CommunicationWriteAuthorization.mode=Enforce
+renders_fail "misspelled communication section fails"             "communicationWriteAuthorisation is not a known value" render --set communicationWriteAuthorisation.mode=Enforce
+renders_fail "writeAuthorization below the asset repository fails" "services.assetRepository.writeAuthorization is not a known value" render --set services.assetRepository.writeAuthorization.mode=Enforce
+renders_fail "shortened communication section (communicationWriteAuth) fails" "communicationWriteAuth is not a known value" render --set communicationWriteAuth.mode=Enforce
+WFILE="$(mktemp)"
+printf 'dataPermissions:\n  typeRolesMode: Enforce\nservices:\n  aiServices:\n    typeRolesMode: AuditOnly\ncommunicationWriteAuthorization:\n  mode: Enforce\n' > "$WFILE"
+OUT="$(render "${AI[@]}" -f "$WFILE")"
+check "values file: type roles Enforce with an aiServices override" test "$(tmodes)" = 'value: "Enforce" |value: "Enforce" |value: "Enforce" |value: "AuditOnly" '
+check "values file: communication write authorization Enforce"  test "$(cmode asset-rep-services)$(cmode communication-controller-services)" = 'value: "Enforce" value: "Enforce" '
+rm -f "$WFILE"
+
+
+# 32b. AB#10577: operator.typeRolesMode -> OPERATOR__TYPEROLESMODE (projected into every workload as
+# dataPermissions.typeRolesMode, lower bound dataPermissions.minimumTypeRolesMode). Empty by default: nothing rendered.
+OT=OPERATOR__TYPEROLESMODE
+OUT="$(op)"
+check "operator renders (typeRolesMode test is not vacuous)"      grep -q '^kind: Deployment' <<<"$OUT"
+check "operator typeRolesMode default: no env rendered"           bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OT"
+OUT="$(op --set-string operator.typeRolesMode=)"
+check "operator typeRolesMode empty: no env rendered"             bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OT"
+OUT="$(op --set operator.typeRolesMode=null)"
+check "operator typeRolesMode null: no env rendered"              bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OT"
+for m in Off AuditOnly Enforce; do
+  OUT="$(op --set operator.typeRolesMode=$m)"
+  check "operator typeRolesMode $m renders $m once"               test "$(grep -A1 "name: $OT\$" <<<"$OUT" | grep -c "value: \"$m\"")" = 1
+done
+OUT="$(op --set operator.typeRolesMode=Enforce)"
+check "operator typeRolesMode Enforce leaves defaultWriteMode unset" bash -c '! grep -q "$1" <<<"$0"' "$OUT" "OPERATOR__DEFAULTWRITEMODE"
+renders_fail "operator typeRolesMode lower case fails"            "operator.typeRolesMode must be Off, AuditOnly or Enforce, got 'enforce'" op --set operator.typeRolesMode=enforce
+renders_fail "operator typeRolesMode boolean fails"               "operator.typeRolesMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean 'true'" op --set operator.typeRolesMode=true
+renders_fail "operator typeRolesMode unquoted Off fails with the hint" "got the YAML boolean 'false' (write \"Off\" in quotes)" op -f /dev/stdin <<<'operator: {typeRolesMode: Off}'
+OUT="$(op -f /dev/stdin <<<'operator: {typeRolesMode: "Off"}')"
+check "operator typeRolesMode quoted Off renders Off"             test "$(grep -A1 "name: $OT\$" <<<"$OUT" | grep -c 'value: "Off"')" = 1
+renders_fail "operator typeRolesMode LogOnly fails"               "operator.typeRolesMode must be Off, AuditOnly or Enforce, got 'LogOnly'" op --set operator.typeRolesMode=LogOnly
+renders_fail "operator typeRolesMode blank fails"                 "operator.typeRolesMode must be Off, AuditOnly or Enforce, got ' '" op --set-string 'operator.typeRolesMode= '
+renders_fail "operator typeRolesMode number fails"                "operator.typeRolesMode must be Off, AuditOnly or Enforce, got '2'" op --set operator.typeRolesMode=2
+renders_fail "operator misspelled typeRoleMode fails"             "operator.typeRoleMode is not a known value" op --set operator.typeRoleMode=Enforce
+renders_fail "operator shortened typeRoles fails"                 "operator.typeRoles is not a known value" op --set operator.typeRoles=Enforce
+renders_fail "operator type_roles_mode fails"                     "operator.type_roles_mode is not a known value" op --set operator.type_roles_mode=Enforce
+renders_fail "operator: root dataPermissions.typeRolesMode (copied from octo-mesh) fails" "dataPermissions.typeRolesMode is not a known value" op --set dataPermissions.typeRolesMode=Enforce
+renders_fail "operator: root typeRolesMode fails"                 "typeRolesMode is not a known value" op --set typeRolesMode=Enforce
+renders_fail "operator: typeRolesMode nested below an operator child fails" "operator.clusterSecrets.typeRolesMode is not a known value" op --set operator.clusterSecrets.typeRolesMode=Enforce
+renders_fail "operator: typeRolesMode inside a list item fails"   "extraItems[0].typeRolesMode is not a known value" op -f /dev/stdin <<<'extraItems: [{typeRolesMode: Enforce}]'
+
 exit $fail

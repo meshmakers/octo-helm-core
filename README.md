@@ -356,6 +356,44 @@ engine host stays on AuditOnly.
 Switch a cluster to `Enforce` only after a clean AuditOnly log (values in `octo-mesh-deployment`); staging-1, prod-1 and
 prod-2 need the developer's go. Rollback: set the value back to `AuditOnly` and roll the services.
 
+### Write guards: per-type writer sets and communication write authorization (AB#10577)
+
+Two more write guards run in audit mode until a cluster is armed:
+
+- **Per-type writer sets** (engine `DataPermissions:DefaultWriters:TypeRolesMode`): the deploy-deciding
+  System.Communication types (DeployableWorkload and its derived types, DeploymentSite, HelmRepositoryConfiguration,
+  ServiceAccountConfiguration) are written only with CommunicationManagement or TenantManagement, on every write path
+  of every engine host (GraphQL, ImportRt, MCP, mesh adapter). `Enforce` refuses such a write (message 179; the asset
+  repository's GraphQL code `CommunicationManagementRequired`).
+- **Communication write authorization** (`CommunicationWriteAuthorization:Mode`): read by the asset repository (with
+  `Enforce` it raises the four System.Communication writer sets to `Enforce`, whatever `typeRolesMode` says) and by the
+  communication controller (its REST write policy answers 403 to a caller without a writer role).
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `dataPermissions.typeRolesMode` = `Off` \| `AuditOnly` \| `Enforce` | unset (`""`): nothing rendered, engine default `AuditOnly` | `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE` on `assetRepository`, `bot`, `communication`, `aiServices` |
+| `services.<service>.typeRolesMode` (same four services) | unset = the global value | same variable, on that service only |
+| `communicationWriteAuthorization.mode` = `LogOnly` \| `Enforce` | unset (`""`): nothing rendered, service default `LogOnly` | `OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE` on `assetRepository` and `communication` |
+
+Unset values render nothing, so an upgraded chart changes no deployment and the services keep exactly today's
+behaviour. An invalid value, a YAML boolean (write `"Off"` in quotes), a number, an override on a service without the
+engine, any other key under `communicationWriteAuthorization`, and a key that looks like either value
+(`typerole…`, `…writeauth…`, ignoring casing and separators) anywhere but at the legal paths fail the render,
+also when the service is not deployed. Outside Helm only the asset repository takes an unknown
+`CommunicationWriteAuthorization:Mode` as `Enforce`; the communication controller binds it as an enum (an unknown name
+fails its options binding, an undefined number runs as `LogOnly`), so keep the values in the charts.
+
+The value must reach every engine host of a cluster: the octo-helm-pro charts `octo-mesh-mcp`, `octo-mesh-ai` and
+`octo-mesh-reporting` take `dataPermissions.typeRolesMode`, the mesh adapters get it from the communication operator
+chart's `operator.typeRolesMode` (below). Arm a cluster only by AB#9354: test-2 first, every further cluster with
+Gerald's go, each after its audit log is clean. Before arming, check in Dash0 that the audit holds no legitimate caller
+that `Enforce` would refuse: the log lines "Default writer rule (AuditOnly, not blocked)" with writer set `type`
+(audit event `DataPermissions.DefaultWriteViolation`, counter `octo.datapermissions.default_write.decisions` with
+`writer_set=type`, `outcome=would_deny`) and the communication controller's lines "Communication write call without a
+writer role would be refused when CommunicationWriteAuthorization:Mode is Enforce". Rollback: set the values back to
+`AuditOnly` / `LogOnly` (or remove them) and roll the services. The full runbook is octo-mesh-deployment
+`docs/WRITE-GUARDS.md`. Render tests: `src/octo-mesh/tests/render-tests.sh` sections 32 and 32b.
+
 ### Runtime query time limit (AB#8897)
 
 The asset repository sends every runtime-entity query and count (by type, by id, by type with navigation, by CK
@@ -492,6 +530,7 @@ The operator asks the API server for a consistent watch start and falls back to 
 |---|---|---|
 | `operator.workloadCommandConcurrency` | `4` | `OPERATOR__WORKLOADCOMMANDCONCURRENCY` (rendered unless `null`) |
 | `operator.defaultWriteMode` | `""` | `OPERATOR__DEFAULTWRITEMODE` (rendered only when set; AB#10093: `Off`, `AuditOnly` or `Enforce`, projected into every workload as `dataPermissions.defaultWriteMode`, which the mesh adapter renders as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE`, and the lower bound of every mesh adapter: a per-adapter ValueOverride may raise the mode, never lower it; empty keeps the engine default `AuditOnly` (lower bound `AuditOnly`); any other value, a YAML boolean (quote `"Off"`) or a `defaultwrit…` key anywhere in the values tree other than `operator.defaultWriteMode` (e.g. a root-level `dataPermissions.defaultWriteMode` copied from octo-mesh) fails the render; setting or changing it redeploys every workload on the cluster once; needs an operator with AB#10093. **Breaking with Enforce: the operator refuses the deploy of every workload of the octo-mesh-adapter chart that does not render the mode (octo-mesh-adapter charts before AB#10093, which ignore `dataPermissions.minimumWriteMode`) - such a workload keeps its running revision; upgrade those charts first.**) |
+| `operator.typeRolesMode` | `""` | `OPERATOR__TYPEROLESMODE` (rendered only when set; AB#10577: `Off`, `AuditOnly` or `Enforce`, the mode of the engine's per-type writer sets in the workloads, projected into every workload as `dataPermissions.typeRolesMode`, which the mesh adapter renders as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE`, and passed as every mesh adapter's lower bound (`--set dataPermissions.minimumTypeRolesMode`): a per-adapter ValueOverride may raise the mode, never lower it; empty projects nothing and passes no bound (the adapters keep the engine default `AuditOnly`, no workload changes); any other value, a YAML boolean (quote `"Off"`) or a `typerolesmod…` key anywhere in the values tree other than `operator.typeRolesMode` fails the render; setting or changing it redeploys every mesh adapter workload once; needs an operator with AB#10577. **Breaking once set: the operator refuses the deploy of every octo-mesh-adapter workload whose chart predates AB#10577 (an AB#10093 chart refuses the unknown key `dataPermissions.typeRolesMode`; an older chart renders no mode, which an `Enforce` bound refuses) - such a workload keeps its running revision; upgrade those charts first.**) |
 
 How many workload commands (helm deploy, undeploy, scale) of different releases the operator runs at the same time; commands of one release always run one after the other. With a value above 1 one slot is kept for the workloads of new deployment sites, so other commands use value-1 slots. `1` runs every command one after the other, the behaviour before AB#10423: it is the per-cluster rollback lever. A whole number from 1 to 64; anything else fails the render. `null` renders nothing and the operator keeps its own default (4). The first upgrade to this chart adds the variable to the operator pod spec; changing the value restarts the operator pod. Needs an operator with AB#10423; older operators ignore the variable.
 

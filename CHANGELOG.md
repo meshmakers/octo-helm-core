@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added (AB#10577)
+- **octo-mesh: values `dataPermissions.typeRolesMode` and `communicationWriteAuthorization.mode`.**
+  `dataPermissions.typeRolesMode` (`Off`, `AuditOnly` or `Enforce`) renders
+  `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE` on assetRepository, bot, communication and aiServices - the mode
+  of the engine's per-type writer sets (the deploy-deciding System.Communication types need CommunicationManagement or
+  TenantManagement, message 179); per-service override `services.<service>.typeRolesMode`.
+  `communicationWriteAuthorization.mode` (`LogOnly` or `Enforce`) renders `OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE`
+  on assetRepository and communication. Both are unset by default and then render nothing: the services keep exactly
+  today's behaviour (`AuditOnly` / `LogOnly`) and no deployment changes. An invalid value, a YAML boolean, a number, an
+  override on a service without the engine, another key under `communicationWriteAuthorization` and a misplaced or
+  misspelled key (gate key scan: `typerolesmod`, `writeauthori`) fail the render. `dataPermissions` now accepts the
+  keys `defaultWriteMode` and `typeRolesMode`. README section with the arming checks and the rollback; render tests
+  section 32. No cluster values change: arming is AB#9354.
+- **octo-mesh-communication-operator: value `operator.typeRolesMode`** (`Off`, `AuditOnly` or `Enforce`, empty by
+  default) rendered as `OPERATOR__TYPEROLESMODE`; an operator with AB#10577 projects it into every workload as
+  `dataPermissions.typeRolesMode` and passes it as the mesh adapter's lower bound `dataPermissions.minimumTypeRolesMode`
+  (a per-adapter override may raise the mode, never lower it). Empty renders nothing. Invalid values, YAML booleans and a
+  `typerolesmod` key anywhere else in the values fail the render. Breaking once set: workloads of octo-mesh-adapter
+  charts before AB#10577 are refused (they keep their running revision); upgrade those charts first. Render tests
+  section 32b.
+
 ### Added (AB#10093)
 - **octo-mesh: value `dataPermissions.defaultWriteMode`** (`Off`, `AuditOnly` or `Enforce`, chart default `AuditOnly`,
   the engine default), rendered as `OCTO_DATAPERMISSIONS__DEFAULTWRITERS__MODE` on every service that hosts the runtime

@@ -106,8 +106,36 @@ tenantAuthorization:
 # communication operator chart (operator.defaultWriteMode - the only lever for operator-deployed mesh adapters) and
 # in the octo-helm-pro charts octo-mesh-mcp and octo-mesh-ai (dataPermissions.defaultWriteMode), or those hosts stay
 # on AuditOnly. Switch a cluster to Enforce only after a clean AuditOnly log.
+#
+# AB#10577: typeRolesMode is the mode of the engine's per-type writer sets (DataPermissions:DefaultWriters:TypeRolesMode,
+# RtDefaultWriteOptions.RolesByType): the deploy-deciding System.Communication types (DeployableWorkload and derived,
+# DeploymentSite, HelmRepositoryConfiguration, ServiceAccountConfiguration) are written only with CommunicationManagement
+# or TenantManagement, and other replacement writer sets of a type the same way.
+#   AuditOnly - engine default: nothing is refused; every write Enforce would refuse is logged.
+#   Enforce   - such writes are refused (message 179; GraphQL code CommunicationManagementRequired for System.Communication).
+#   Off       - no check and no log; emergency exit only.
+# Rendered as OCTO_DATAPERMISSIONS__DEFAULTWRITERS__TYPEROLESMODE on the same engine hosts as defaultWriteMode, but only
+# when set: unset or "" (default) renders nothing, so the engine default AuditOnly stays in effect. Per-service override
+# services.<service>.typeRolesMode (same values; unset or "" takes this value). An invalid value, a YAML boolean (write
+# "Off" in quotes), an override on a service without the engine or a misplaced key fails the render. Set the same mode in
+# the communication operator chart (operator.typeRolesMode, the lever for the mesh adapters) and in the octo-helm-pro
+# charts octo-mesh-mcp, octo-mesh-ai and octo-mesh-reporting (dataPermissions.typeRolesMode). Arm a cluster only by
+# AB#9354 (test-2 first, each cluster with Gerald's go) after a clean audit log; roll back by setting AuditOnly.
 dataPermissions:
   defaultWriteMode: AuditOnly
+  typeRolesMode: ""
+
+# AB#10577: mode of the communication write authorization (CommunicationWriteAuthorization:Mode): LogOnly or Enforce.
+# Read by the asset repository (Enforce raises the writer sets of the four deploy-deciding System.Communication types to
+# Enforce, whatever typeRolesMode says) and by the communication controller (its REST write policy: Enforce answers 403
+# to a caller without a writer role, LogOnly logs the caller and lets it through). Rendered as
+# OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE on assetRepository and communication, only when set: unset or "" (default)
+# renders nothing and both services keep LogOnly. Any other value, a YAML boolean or another key below
+# communicationWriteAuthorization fails the render (outside Helm only the asset repository takes an unknown value as
+# Enforce; the communication controller binds the mode as an enum).
+# Arm only by AB#9354; roll back by setting LogOnly (needs a restart, which the changed environment triggers).
+communicationWriteAuthorization:
+  mode: ""
 
 imageDefaults:
   pullPolicy: IfNotPresent
