@@ -820,14 +820,14 @@ communication write authorization only at communicationWriteAuthorization(.mode)
 {{- /* allow-list-like: "workload allow" anywhere, or a name ending in "allowlist(s)" that is no prefixed annotation or
 label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlist-source-range) */ -}}
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
-{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|defaultwrit|typeroles?mod|writeauthori" $norm)) (not (has $full $legal)) }}
+{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|defaultwrit|typeroles?|writeauth" $norm)) (not (has $full $legal)) }}
 {{- if $allowKey }}
 {{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
-{{- else if regexMatch "typeroles?mod" $norm }}
+{{- else if regexMatch "typeroles?" $norm }}
 {{- fail (printf "%s is not a known value: the mode of the per-type writer sets is set only by dataPermissions.typeRolesMode and services.<%s>.typeRolesMode (Off, AuditOnly or Enforce)" $full (include "octo-mesh.default-write-services" $ | fromJsonArray | join "|")) }}
-{{- else if regexMatch "writeauthori" $norm }}
+{{- else if regexMatch "writeauth" $norm }}
 {{- fail (printf "%s is not a known value: the communication write authorization is set only by communicationWriteAuthorization.mode (LogOnly or Enforce)" $full) }}
 {{- else if regexMatch "defaultwrit" $norm }}
 {{- fail (printf "%s is not a known value: the default writer mode is set only by dataPermissions.defaultWriteMode and services.<%s>.defaultWriteMode (Off, AuditOnly or Enforce)" $full (include "octo-mesh.default-write-services" $ | fromJsonArray | join "|")) }}
@@ -1395,7 +1395,8 @@ are caught by "octo-mesh.gate-key-scan". Called from deployment.yaml with the ch
 {{- define "octo-mesh.communication-write-authorization-env" -}}
 {{- /*
 AB#10577: mode of the communication write authorization (CommunicationWriteAuthorization:Mode, LogOnly | Enforce; the
-services' default is LogOnly and they take an unknown value as Enforce). Rendered as
+services' default is LogOnly; the asset repository takes an unknown value as Enforce, the communication controller binds
+it as an enum). Rendered as
 OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE on assetRepository and communication - but only when set: unset renders
 nothing, so both keep LogOnly and an upgraded chart changes no deployment. Validated by
 "octo-mesh.communication-write-authorization-validate".

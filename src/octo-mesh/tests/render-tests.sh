@@ -1180,6 +1180,7 @@ renders_fail "type roles config key path (defaultWriters.typeRolesMode) fails" "
 renders_fail "type roles at the root fails"                       "typeRolesMode is not a known value" render --set typeRolesMode=Enforce
 renders_fail "type roles under tenantAuthorization fails"         "tenantAuthorization.typeRolesMode is not a known value" render --set tenantAuthorization.typeRolesMode=Enforce
 renders_fail "type roles inside a list item fails"                "extraItems[0].typeRolesMode is not a known value" render -f /dev/stdin <<<'extraItems: [{typeRolesMode: Enforce}]'
+renders_fail "type roles shortened key (typeRoles) fails"          "services.assetRepository.typeRoles is not a known value" render --set services.assetRepository.typeRoles=Enforce
 
 OUT="$(render "${AI[@]}" --set communicationWriteAuthorization.mode=Enforce)"
 check "communication write authorization Enforce on the asset repository" test "$(cmode asset-rep-services)" = 'value: "Enforce" '
@@ -1208,6 +1209,7 @@ renders_fail "communication key below a service fails"            "services.comm
 renders_fail "config key spelling at the root (CommunicationWriteAuthorization) fails" "CommunicationWriteAuthorization is not a known value" render --set CommunicationWriteAuthorization.mode=Enforce
 renders_fail "misspelled communication section fails"             "communicationWriteAuthorisation is not a known value" render --set communicationWriteAuthorisation.mode=Enforce
 renders_fail "writeAuthorization below the asset repository fails" "services.assetRepository.writeAuthorization is not a known value" render --set services.assetRepository.writeAuthorization.mode=Enforce
+renders_fail "shortened communication section (communicationWriteAuth) fails" "communicationWriteAuth is not a known value" render --set communicationWriteAuth.mode=Enforce
 WFILE="$(mktemp)"
 printf 'dataPermissions:\n  typeRolesMode: Enforce\nservices:\n  aiServices:\n    typeRolesMode: AuditOnly\ncommunicationWriteAuthorization:\n  mode: Enforce\n' > "$WFILE"
 OUT="$(render "${AI[@]}" -f "$WFILE")"
@@ -1241,6 +1243,7 @@ renders_fail "operator typeRolesMode LogOnly fails"               "operator.type
 renders_fail "operator typeRolesMode blank fails"                 "operator.typeRolesMode must be Off, AuditOnly or Enforce, got ' '" op --set-string 'operator.typeRolesMode= '
 renders_fail "operator typeRolesMode number fails"                "operator.typeRolesMode must be Off, AuditOnly or Enforce, got '2'" op --set operator.typeRolesMode=2
 renders_fail "operator misspelled typeRoleMode fails"             "operator.typeRoleMode is not a known value" op --set operator.typeRoleMode=Enforce
+renders_fail "operator shortened typeRoles fails"                 "operator.typeRoles is not a known value" op --set operator.typeRoles=Enforce
 renders_fail "operator type_roles_mode fails"                     "operator.type_roles_mode is not a known value" op --set operator.type_roles_mode=Enforce
 renders_fail "operator: root dataPermissions.typeRolesMode (copied from octo-mesh) fails" "dataPermissions.typeRolesMode is not a known value" op --set dataPermissions.typeRolesMode=Enforce
 renders_fail "operator: root typeRolesMode fails"                 "typeRolesMode is not a known value" op --set typeRolesMode=Enforce

@@ -437,7 +437,7 @@ on the lower bound AuditOnly. AB#10577: the same for "typeroles(s)mod" outside o
 {{- fail (printf "%s is not a known value: the default writer mode of the workloads is set only by operator.defaultWriteMode (Off, AuditOnly or Enforce)" $full) }}
 {{- end }}
 {{- /* AB#10577: the same for the mode of the per-type writer sets */ -}}
-{{- if and (regexMatch "typeroles?mod" $norm) (ne $full "operator.typeRolesMode") }}
+{{- if and (regexMatch "typeroles?" $norm) (ne $full "operator.typeRolesMode") }}
 {{- fail (printf "%s is not a known value: the mode of the per-type writer sets of the workloads is set only by operator.typeRolesMode (Off, AuditOnly or Enforce)" $full) }}
 {{- end }}
 {{- include "octo-mesh-operator.default-write-key-scan" (dict "node" $v "path" $full) }}

@@ -378,8 +378,10 @@ Two more write guards run in audit mode until a cluster is armed:
 Unset values render nothing, so an upgraded chart changes no deployment and the services keep exactly today's
 behaviour. An invalid value, a YAML boolean (write `"Off"` in quotes), a number, an override on a service without the
 engine, any other key under `communicationWriteAuthorization`, and a key that looks like either value
-(`typerolesmod…`, `…writeauthori…`, ignoring casing and separators) anywhere but at the legal paths fail the render,
-also when the service is not deployed. The services themselves take an unknown value as `Enforce` (fail closed).
+(`typerole…`, `…writeauth…`, ignoring casing and separators) anywhere but at the legal paths fail the render,
+also when the service is not deployed. Outside Helm only the asset repository takes an unknown
+`CommunicationWriteAuthorization:Mode` as `Enforce`; the communication controller binds it as an enum (an unknown name
+fails its options binding, an undefined number runs as `LogOnly`), so keep the values in the charts.
 
 The value must reach every engine host of a cluster: the octo-helm-pro charts `octo-mesh-mcp`, `octo-mesh-ai` and
 `octo-mesh-reporting` take `dataPermissions.typeRolesMode`, the mesh adapters get it from the communication operator

@@ -131,7 +131,8 @@ dataPermissions:
 # to a caller without a writer role, LogOnly logs the caller and lets it through). Rendered as
 # OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE on assetRepository and communication, only when set: unset or "" (default)
 # renders nothing and both services keep LogOnly. Any other value, a YAML boolean or another key below
-# communicationWriteAuthorization fails the render (the services themselves take an unknown value as Enforce).
+# communicationWriteAuthorization fails the render (outside Helm only the asset repository takes an unknown value as
+# Enforce; the communication controller binds the mode as an enum).
 # Arm only by AB#9354; roll back by setting LogOnly (needs a restart, which the changed environment triggers).
 communicationWriteAuthorization:
   mode: ""
