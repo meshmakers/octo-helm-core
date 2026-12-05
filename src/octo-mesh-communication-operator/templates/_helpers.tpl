@@ -424,15 +424,21 @@ AB#10093: walks the whole values tree (maps and lists, every depth, also outside
 every key that looks like the default writer mode but is not operator.defaultWriteMode - lower-cased, every character
 other than a-z and 0-9 removed, containing "defaultwrit". So a value copied from the octo-mesh chart
 (dataPermissions.defaultWriteMode at the root), a nested or misspelled key fails instead of leaving every mesh adapter
-on the lower bound AuditOnly. Called with (dict "node" .Values "path" ""); renders nothing.
+on the lower bound AuditOnly. AB#10577: the same for "typeroles(s)mod" outside operator.typeRolesMode. Called with
+(dict "node" .Values "path" ""); renders nothing.
 */ -}}
 {{- $path := .path }}
 {{- if kindIs "map" .node }}
 {{- range $k, $v := .node }}
 {{- $seg := ternary (printf "[%q]" $k) $k (contains "." $k) }}
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
-{{- if and (regexMatch "defaultwrit" (regexReplaceAll "[^a-z0-9]" (lower $k) "")) (ne $full "operator.defaultWriteMode") }}
+{{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
+{{- if and (regexMatch "defaultwrit" $norm) (ne $full "operator.defaultWriteMode") }}
 {{- fail (printf "%s is not a known value: the default writer mode of the workloads is set only by operator.defaultWriteMode (Off, AuditOnly or Enforce)" $full) }}
+{{- end }}
+{{- /* AB#10577: the same for the mode of the per-type writer sets */ -}}
+{{- if and (regexMatch "typeroles?mod" $norm) (ne $full "operator.typeRolesMode") }}
+{{- fail (printf "%s is not a known value: the mode of the per-type writer sets of the workloads is set only by operator.typeRolesMode (Off, AuditOnly or Enforce)" $full) }}
 {{- end }}
 {{- include "octo-mesh-operator.default-write-key-scan" (dict "node" $v "path" $full) }}
 {{- end }}

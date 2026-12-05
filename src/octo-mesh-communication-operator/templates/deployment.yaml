@@ -237,6 +237,25 @@ spec:
           value: {{ $defaultWriteMode | quote }}
         {{- end }}
         {{- /*
+          AB#10577: mode of the engine's per-type writer sets in the workloads (DataPermissions:DefaultWriters:TypeRolesMode),
+          projected by the operator into every workload's values as dataPermissions.typeRolesMode and passed as the lower
+          bound (--set dataPermissions.minimumTypeRolesMode): a per-adapter ValueOverride may raise the mode, never lower
+          it. Unset, null or "" renders nothing (the operator projects nothing and passes no bound; the adapters keep the
+          engine default AuditOnly). Any other value must be Off, AuditOnly or Enforce as a string. The key scan above
+          also refuses a misplaced or misspelled typeRolesMode key.
+        */}}
+        {{- $typeRolesMode := .Values.operator.typeRolesMode }}
+        {{- if kindIs "bool" $typeRolesMode }}
+        {{- fail (printf "operator.typeRolesMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean '%v' (write \"Off\" in quotes)" $typeRolesMode) }}
+        {{- end }}
+        {{- if not (or (kindIs "invalid" $typeRolesMode) (and (kindIs "string" $typeRolesMode) (eq $typeRolesMode ""))) }}
+        {{- if not (and (kindIs "string" $typeRolesMode) (has $typeRolesMode (list "Off" "AuditOnly" "Enforce"))) }}
+        {{- fail (printf "operator.typeRolesMode must be Off, AuditOnly or Enforce, got '%v'" $typeRolesMode) }}
+        {{- end }}
+        - name: OPERATOR__TYPEROLESMODE
+          value: {{ $typeRolesMode | quote }}
+        {{- end }}
+        {{- /*
           AB#9563: the asset repository the adapters reach, projected by the operator into every workload's values as
           assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
           DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).
