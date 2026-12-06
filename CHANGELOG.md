@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added (AB#10089)
+- **octo-mesh: value `services.identity.clientProvisioning.allowedClientIdPrefixes`** (list, default `[]`), rendered as
+  `OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<index>` on the identity service only
+  (`Identity:ClientProvisioning:AllowedClientIdPrefixes`, AB#10427): the client id prefixes under which a holder of the
+  identity role `ClientProvisioning` may create clients; the agent host channel (AB#10089) needs `agent-host-`. Empty
+  renders nothing (the role admits nothing), so the manifests of a cluster that does not set it are unchanged. A prefix
+  under 3 characters, one covering a reserved family (`xt_`, `octo-`), a non-list value and any other key under
+  `clientProvisioning` fail the render. README section; render tests section 33. No cluster values change here.
+
 ### Added (AB#10577)
 - **octo-mesh: values `dataPermissions.typeRolesMode` and `communicationWriteAuthorization.mode`.**
   `dataPermissions.typeRolesMode` (`Off`, `AuditOnly` or `Enforce`) renders

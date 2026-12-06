@@ -281,6 +281,9 @@ the service default (false). A non-boolean value fails the render. */}}
 - name: OCTO_Methods__Identity__EnablePasswordMethods
   value: {{ $identityMethods.enablePasswordMethods | quote }}
 {{- end }}
+{{- /* AB#10427 / AB#10089: client id prefixes a holder of the identity role ClientProvisioning may create clients under.
+Rendered only when the list is not empty: unset or empty keeps the service default (empty = the role admits nothing). */}}
+{{- include "octo-mesh.client-provisioning-env" (dict "cp" (.global.Values.services.identity.clientProvisioning)) }}
 {{- if .global.Values.services.studio.publicUri }}
 - name: OCTO_IDENTITY__RefineryStudioUrl
   value: {{ .global.Values.services.studio.publicUri }}
@@ -1408,3 +1411,35 @@ nothing, so both keep LogOnly and an upgraded chart changes no deployment. Valid
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- define "octo-mesh.client-provisioning-env" -}}
+{{- /*
+AB#10427 / AB#10089: Identity:ClientProvisioning:AllowedClientIdPrefixes of the identity service, value
+services.identity.clientProvisioning.allowedClientIdPrefixes, a list of client id prefixes rendered as
+OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<index> on identity only. Empty or unset (default) renders
+nothing: the role ClientProvisioning admits nothing. The service ignores a prefix shorter than 3 characters and one that
+covers a reserved client id family (xt_, octo-); the chart refuses them so that a typo never looks like an active
+setting. An entry is made of letters, digits, dot, dash and underscore and starts with a letter or a digit; a prefix that
+is a plain "agent-host-" style family is the intended use. Any other key under services.identity.clientProvisioning
+fails the render.
+*/ -}}
+{{- $cp := .cp | default dict }}
+{{- if not (kindIs "map" $cp) }}{{- fail "services.identity.clientProvisioning must be a map" }}{{- end }}
+{{- range $k, $_ := $cp }}
+{{- if ne $k "allowedClientIdPrefixes" }}{{- fail (printf "services.identity.clientProvisioning.%s is not a known value: the only known value is allowedClientIdPrefixes" $k) }}{{- end }}
+{{- end }}
+{{- $list := dig "allowedClientIdPrefixes" nil $cp }}
+{{- if and (hasKey $cp "allowedClientIdPrefixes") (not (kindIs "invalid" $list)) (not (kindIs "slice" $list)) }}{{- fail "services.identity.clientProvisioning.allowedClientIdPrefixes must be a list of client id prefixes" }}{{- end }}
+{{- range $i, $p := $list }}
+{{- if not (and (kindIs "string" $p) (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$" $p)) }}
+{{- fail (printf "services.identity.clientProvisioning.allowedClientIdPrefixes[%d] must be a prefix of letters, digits, dot, dash or underscore, 3 to 64 characters, starting with a letter or digit" $i) }}
+{{- end }}
+{{- range $r := list "xt_" "octo-" }}
+{{- if or (hasPrefix $r (lower $p)) (hasPrefix (lower $p) $r) }}
+{{- fail (printf "services.identity.clientProvisioning.allowedClientIdPrefixes[%d] '%s' covers the reserved client id family '%s'" $i $p $r) }}
+{{- end }}
+{{- end }}
+- name: {{ printf "OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__%d" $i }}
+  value: {{ $p | quote }}
+{{- end }}
+{{- end -}}
