@@ -407,6 +407,18 @@ services:
       # (production gate 2026-10-23, AB#8603: test-2 first, then staging-1, prod-1, prod-2). Rollback: false
       # (or unset) + CD. See octo-identity-services docs/configuration.md. A non-boolean value fails the render.
       enablePasswordMethods: null
+    # AB#10427 / AB#10089 client provisioning (Identity:ClientProvisioning:AllowedClientIdPrefixes, System.Identity 3.10.0):
+    # the client id prefixes under which a service client holding the identity role ClientProvisioning may create, update and
+    # delete clients (only clients it created itself, as role-less client_credentials clients). Each entry becomes
+    # OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<index> on identity only.
+    #   [] (default) - nothing rendered; the role admits nothing, provisioning is off.
+    #   ["agent-host-"] - the agent host channel of the AI service (AB#10089): the seeded client ai-agent-host-provisioner
+    #                     may create agent-host-<workstation id> clients.
+    # A prefix shorter than 3 characters or one covering a reserved family (xt_, octo-) fails the render (the service would
+    # ignore it); any other key under clientProvisioning fails it too. Read at start: the CD rollout restarts identity.
+    # Rollback: remove the entry and run the CD again. An identity image without AB#10427 ignores the variable.
+    clientProvisioning:
+      allowedClientIdPrefixes: []
 
     signingKey:
       # certificate with private and public key in pfx format, by command arg

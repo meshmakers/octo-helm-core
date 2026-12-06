@@ -1250,4 +1250,25 @@ renders_fail "operator: root typeRolesMode fails"                 "typeRolesMode
 renders_fail "operator: typeRolesMode nested below an operator child fails" "operator.clusterSecrets.typeRolesMode is not a known value" op --set operator.clusterSecrets.typeRolesMode=Enforce
 renders_fail "operator: typeRolesMode inside a list item fails"   "extraItems[0].typeRolesMode is not a known value" op -f /dev/stdin <<<'extraItems: [{typeRolesMode: Enforce}]'
 
+# 33. AB#10427 / AB#10089: services.identity.clientProvisioning.allowedClientIdPrefixes -> OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<i>, identity only, closed by default
+CP='OCTO_IDENTITY__CLIENTPROVISIONING__'
+OUT="$(render)"
+check "clientProvisioning default: nothing rendered"              bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$CP"
+OUT="$(render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes=null')"
+check "clientProvisioning null list: nothing rendered"            bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$CP"
+OUT="$(render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=agent-host-')"
+check "clientProvisioning agent-host-: rendered once"             test "$(grep -c "name: ${CP}ALLOWEDCLIENTIDPREFIXES__0\$" <<<"$OUT")" = 1
+check "clientProvisioning agent-host-: value"                     test "$(grep -A1 "name: ${CP}ALLOWEDCLIENTIDPREFIXES__0\$" <<<"$OUT" | grep -c 'value: "agent-host-"')" = 1
+check "clientProvisioning: on identity only (one rendering)"      test "$(grep -c "$CP" <<<"$OUT")" = 1
+OUT="$(render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=agent-host-' --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[1]=lab-host-')"
+check "clientProvisioning two prefixes: indexes 0 and 1"          test "$(grep -c "name: ${CP}ALLOWEDCLIENTIDPREFIXES__[01]\$" <<<"$OUT")" = 2
+renders_fail "clientProvisioning not a list"          "allowedClientIdPrefixes must be a list" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes=agent-host-'
+renders_fail "clientProvisioning too short"           "allowedClientIdPrefixes[0] must be a prefix" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=ag'
+renders_fail "clientProvisioning blank inside"        "allowedClientIdPrefixes[0] must be a prefix" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=agent host-'
+renders_fail "clientProvisioning reserved xt_"        "covers the reserved client id family 'xt_'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=xt_abc'
+renders_fail "clientProvisioning reserved octo-"      "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=octo-x'
+renders_fail "clientProvisioning prefix of octo-"     "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=oct'
+renders_fail "clientProvisioning upper-case reserved" "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=OCTO-x'
+renders_fail "clientProvisioning unknown key"         "services.identity.clientProvisioning.allowedPrefixes is not a known value" render --set 'services.identity.clientProvisioning.allowedPrefixes[0]=agent-host-'
+
 exit $fail

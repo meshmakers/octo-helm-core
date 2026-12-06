@@ -158,6 +158,20 @@ Removes cross-tenant shadow users (`xt_`) that refused token exchanges left behi
 
 Decides whether the tenant registry or a tenant's own OctoTenant identity providers say who is an ancestor — for the provisioning source users, the tenant switch / token exchange and the cross-tenant login. `Warn` keeps the behaviour before AB#8339 and logs every ancestor the registry does not confirm (`allowed by CrossTenantAncestry=Warn ... (AB#8339)`, with both tenant ids); `Enforce` accepts only registry ancestors and refuses provisioning writes with a non-ancestor source (403) and OctoTenant providers with a non-ancestor parent (400). Switch per cluster in `octo-mesh-deployment/clusters/<c>/values-octo-mesh.yaml` after the inventory and the Warn log are reviewed (see `octo-identity-services/docs/authentication.md`, *Registry Decides Cross-Tenant Ancestry*). Any other value fails the render.
 
+### Identity client provisioning prefixes (AB#10427, AB#10089)
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `services.identity.clientProvisioning.allowedClientIdPrefixes` (list) | `[]`, nothing rendered | `OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<index>` (identity only) |
+
+The prefixes under which a service client holding the identity role `ClientProvisioning` may create, update and delete
+clients (only clients it created itself, as role-less `client_credentials` clients). Empty: the role admits nothing, so
+provisioning is off. The agent host channel of the AI service (AB#10089) needs `["agent-host-"]`. A prefix shorter than 3
+characters or one that covers a reserved family (`xt_`, `octo-`) fails the render (the service would ignore it); so does
+any other key under `clientProvisioning`. Identity reads the value at start (the CD rollout restarts it); rollback =
+remove the entry and run the CD again. An identity image without AB#10427 ignores the variable. Service side:
+`octo-identity-services` `ClientProvisioningRules`.
+
 ### Identity password methods on the bus (AB#8603)
 
 | Value | Default (unset) | Environment variable |
