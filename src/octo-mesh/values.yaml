@@ -571,6 +571,9 @@ services:
     # above, for the private blueprint catalog (engine default:
     # meshmakers/blueprint-libraries-build, branch main).
     # Empty string means "keep the engine's built-in default" — see ckCatalog.
+    # AB#6550: rendered for the asset repository AND the communication controller
+    # (it reads the seed of installed blueprints that grant pipeline roles), so
+    # both services always read the same blueprint catalogs.
     blueprintCatalog:
       # AB#6112: read the private (main-lane, unreleased) blueprint catalog?
       # "" = engine default (enabled), true/false = explicit. Production

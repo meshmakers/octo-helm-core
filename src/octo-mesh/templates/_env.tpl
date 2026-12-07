@@ -122,6 +122,40 @@ _helpers.tpl for how the ring is derived from the instance secret.
 {{- end }}
 
 
+{{- /*
+AB#6550: the blueprint catalog variables, emitted for the asset repository AND the communication controller from the
+same values (services.assetRepository.blueprintCatalog). The controller reads the seed of every installed blueprint
+that carries a pipeline role grant; when it reads other catalogs than the asset repository installed from, the grant
+plan is unreadable and every grant of the tenant stays inert (fail closed). One values key, so the two services never
+point at different blueprint catalogs. No secret: a catalog API token is not part of it. Argument: the root context.
+*/}}
+{{- define "octo-mesh.blueprint-catalog-env" -}}
+{{- with .Values.services.assetRepository.blueprintCatalog }}
+{{- if ne (toString .privateGitHubEnabled) "" }}
+- name: OCTO_PrivateOctoGitHubBlueprints__IsEnabled
+  value: "{{ .privateGitHubEnabled }}"
+{{- end }}
+{{- with .privateGitHub }}
+{{- with .repositoryOwner }}
+- name: OCTO_PrivateOctoGitHubBlueprints__GitHubRepositoryOwner
+  value: {{ . | quote }}
+{{- end }}
+{{- with .repositoryName }}
+- name: OCTO_PrivateOctoGitHubBlueprints__GitHubRepositoryName
+  value: {{ . | quote }}
+{{- end }}
+{{- with .repositoryBranch }}
+- name: OCTO_PrivateOctoGitHubBlueprints__GitHubRepositoryBranch
+  value: {{ . | quote }}
+{{- end }}
+{{- with .pagesUri }}
+- name: OCTO_PrivateOctoGitHubBlueprints__GitHubPagesUri
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- define "octo-mesh.env" -}}
 {{- /* AB#5868: optional internal-only Prometheus listener, see values observability.prometheusPort */}}
 {{- $promPort := int (.global.Values.observability.prometheusPort | default 0) }}
@@ -362,30 +396,7 @@ ignore the variable (it binds to nothing).
 {{- end }}
 {{- end }}
 {{- end }}
-{{- with .global.Values.services.assetRepository.blueprintCatalog }}
-{{- if ne (toString .privateGitHubEnabled) "" }}
-- name: OCTO_PrivateOctoGitHubBlueprints__IsEnabled
-  value: "{{ .privateGitHubEnabled }}"
-{{- end }}
-{{- with .privateGitHub }}
-{{- with .repositoryOwner }}
-- name: OCTO_PrivateOctoGitHubBlueprints__GitHubRepositoryOwner
-  value: {{ . | quote }}
-{{- end }}
-{{- with .repositoryName }}
-- name: OCTO_PrivateOctoGitHubBlueprints__GitHubRepositoryName
-  value: {{ . | quote }}
-{{- end }}
-{{- with .repositoryBranch }}
-- name: OCTO_PrivateOctoGitHubBlueprints__GitHubRepositoryBranch
-  value: {{ . | quote }}
-{{- end }}
-{{- with .pagesUri }}
-- name: OCTO_PrivateOctoGitHubBlueprints__GitHubPagesUri
-  value: {{ . | quote }}
-{{- end }}
-{{- end }}
-{{- end }}
+{{- include "octo-mesh.blueprint-catalog-env" .global }}
 {{- /*
 AB#6174 file API limits (section "Files"). Numbers go through int64 so large
 byte counts never render in float notation (1.048576e+08).
@@ -427,6 +438,7 @@ byte counts never render in float notation (1.048576e+08).
 {{ include "octo-mesh.system-env" . }}
 {{ include "octo-mesh.broker-env" (dict "global" .global "name" $name) }}
 {{ include "octo-mesh.blueprints-env" . }}
+{{- include "octo-mesh.blueprint-catalog-env" .global }}
 - name: OCTO_COMMUNICATIONCONTROLLER__AUTHORITYURL
   value: {{ .global.Values.services.identity.publicUri }}
 - name: OCTO_COMMUNICATIONCONTROLLER__PUBLICURL
