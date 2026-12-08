@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed (AB#6550)
+- **octo-mesh: the blueprint catalog variables (`OCTO_PrivateOctoGitHubBlueprints__*`) are now rendered for the
+  communication controller too**, from the same values `services.assetRepository.blueprintCatalog` (shared template
+  `octo-mesh.blueprint-catalog-env`). The controller reads the seed of every installed blueprint that carries a pipeline
+  role grant (AB#6550); with the engine defaults instead of the asset repository's catalogs, a blueprint installed from
+  another catalog left every grant of the tenant inert. The asset repository renders byte-identical; no new value, no
+  secret, no cluster values change (test-2, test-2 dev and staging-1 set the key under `assetRepository` and reach the
+  controller with it). Render tests section 34.
+
 ### Added (AB#10089)
 - **octo-mesh: value `services.identity.clientProvisioning.allowedClientIdPrefixes`** (list, default `[]`), rendered as
   `OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<index>` on the identity service only

@@ -10,6 +10,7 @@
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
 # platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274),
 # default writer mode of the runtime engine (AB#10093).
+# Blueprint catalog variables on the communication controller (AB#6550).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -1270,5 +1271,29 @@ renders_fail "clientProvisioning reserved octo-"      "covers the reserved clien
 renders_fail "clientProvisioning prefix of octo-"     "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=oct'
 renders_fail "clientProvisioning upper-case reserved" "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=OCTO-x'
 renders_fail "clientProvisioning unknown key"         "services.identity.clientProvisioning.allowedPrefixes is not a known value" render --set 'services.identity.clientProvisioning.allowedPrefixes[0]=agent-host-'
+
+# 34. AB#6550: the blueprint catalog variables reach the communication controller from the same values as the asset
+#     repository (services.assetRepository.blueprintCatalog), so the controller reads installed seeds (pipeline role
+#     grants) from the catalogs the asset repository installed from. No other deployment gets them, and no token.
+BC='OCTO_PrivateOctoGitHubBlueprints__'
+bcval() { grep -A1 "name: ${BC}$2\$" <<<"$(dep "$1")" | grep -o 'value: .*'; }
+OUT="$(render)"
+check "blueprintCatalog default: nothing rendered anywhere"          bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$BC"
+OUT="$(render --set services.assetRepository.blueprintCatalog.privateGitHubEnabled=false)"
+check "blueprintCatalog off: asset repository gets IsEnabled=false"  test "$(bcval asset-rep-services IsEnabled)" = 'value: "false"'
+check "blueprintCatalog off: controller gets IsEnabled=false"        test "$(bcval communication-controller-services IsEnabled)" = 'value: "false"'
+check "blueprintCatalog off: on these two deployments only"          test "$(grep -c "name: ${BC}IsEnabled\$" <<<"$OUT")" = 2
+OUT="$(render --set services.assetRepository.blueprintCatalog.privateGitHubEnabled=true \
+  --set services.assetRepository.blueprintCatalog.privateGitHub.repositoryOwner=lane-owner \
+  --set services.assetRepository.blueprintCatalog.privateGitHub.repositoryName=lane-catalog \
+  --set services.assetRepository.blueprintCatalog.privateGitHub.repositoryBranch=lane-branch \
+  --set services.assetRepository.blueprintCatalog.privateGitHub.pagesUri=https://pages.example.test/lane-catalog/)"
+for k in IsEnabled GitHubRepositoryOwner GitHubRepositoryName GitHubRepositoryBranch GitHubPagesUri; do
+  check "blueprintCatalog lane: $k equal on asset repository and controller" \
+    bash -c 'test -n "$0" && test "$0" = "$1"' "$(bcval asset-rep-services $k)" "$(bcval communication-controller-services $k)"
+done
+check "blueprintCatalog lane: controller owner value"                test "$(bcval communication-controller-services GitHubRepositoryOwner)" = 'value: "lane-owner"'
+check "blueprintCatalog lane: no API token rendered"                 bash -c '! grep -q "${1}GitHubApiToken" <<<"$0"' "$OUT" "$BC"
+check "blueprintCatalog lane: 10 variables in total (5 per service)" test "$(grep -c "name: ${BC}" <<<"$OUT")" = 10
 
 exit $fail
