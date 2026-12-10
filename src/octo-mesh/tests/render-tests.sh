@@ -11,6 +11,7 @@
 # platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274),
 # default writer mode of the runtime engine (AB#10093).
 # Blueprint catalog variables on the communication controller (AB#6550).
+# Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -1295,5 +1296,79 @@ done
 check "blueprintCatalog lane: controller owner value"                test "$(bcval communication-controller-services GitHubRepositoryOwner)" = 'value: "lane-owner"'
 check "blueprintCatalog lane: no API token rendered"                 bash -c '! grep -q "${1}GitHubApiToken" <<<"$0"' "$OUT" "$BC"
 check "blueprintCatalog lane: 10 variables in total (5 per service)" test "$(grep -c "name: ${BC}" <<<"$OUT")" = 10
+
+# 35. AB#10746: unbounded runtime query guard of the asset repository (services.assetRepository.runtimeQueryGuard,
+#     OCTO_RUNTIMEQUERYGUARD__MODE / __MAXPAGESIZE), rendered on the asset repository only, validated independent of deploy.
+QG=OCTO_RUNTIMEQUERYGUARD__
+qg() { grep -A1 "name: ${QG}$1\$" <<<"$(dep asset-rep-services)" | grep -o 'value: .*'; }
+QGM='services.assetRepository.runtimeQueryGuard.mode must be Off, Warn or Enforce'
+QGP='services.assetRepository.runtimeQueryGuard.maxPageSize must be a whole number from 1 to 2147483647'
+QGF="$(mktemp)"
+OUT="$(render)"
+check "guard: asset repository deployment was found (test is not vacuous)" test -n "$(dep asset-rep-services)"
+check "guard: default mode Warn"                                 test "$(qg MODE)" = 'value: "Warn"'
+check "guard: default maxPageSize 1000"                          test "$(qg MAXPAGESIZE)" = 'value: "1000"'
+check "guard: mode rendered exactly once in the whole chart"     test "$(grep -c "name: ${QG}MODE\$" <<<"$OUT")" = 1
+check "guard: maxPageSize rendered exactly once in the whole chart" test "$(grep -c "name: ${QG}MAXPAGESIZE\$" <<<"$OUT")" = 1
+for svc in identity bot-services communication-controller-services platform-services; do
+  check "guard: $svc deployment was found (test is not vacuous)" test -n "$(dep "$svc")"
+  check "guard: $svc deployment carries no guard variable" bash -c '! grep -q "$1" <<<"$0"' "$(dep "$svc")" "$QG"
+done
+for m in Off Warn Enforce; do
+  OUT="$(render --set services.assetRepository.runtimeQueryGuard.mode=$m)"
+  check "guard: mode $m renders $m on the asset repository only" test "$(qg MODE) $(grep -c "name: ${QG}MODE\$" <<<"$OUT")" = "value: \"$m\" 1"
+done
+OUT="$(render --set services.assetRepository.runtimeQueryGuard.mode= )"
+check "guard: empty mode falls back to Warn"                     test "$(qg MODE)" = 'value: "Warn"'
+OUT="$(render --set services.assetRepository.runtimeQueryGuard.mode=null)"
+check "guard: null mode falls back to Warn"                      test "$(qg MODE)" = 'value: "Warn"'
+OUT="$(render --set services.assetRepository.runtimeQueryGuard=null)"
+check "guard: null runtimeQueryGuard renders Warn"               test "$(qg MODE)" = 'value: "Warn"'
+check "guard: null runtimeQueryGuard renders 1000"               test "$(qg MAXPAGESIZE)" = 'value: "1000"'
+printf 'services:\n  assetRepository:\n    runtimeQueryGuard:\n      mode: "Off"\n' >"$QGF"
+OUT="$(render -f "$QGF")"
+check "guard: values file with quoted \"Off\" renders Off"        test "$(qg MODE)" = 'value: "Off"'
+printf 'services:\n  assetRepository:\n    runtimeQueryGuard:\n      mode: Off\n' >"$QGF"
+renders_fail "guard: unquoted Off in a values file (YAML boolean) fails" "$QGM, got 'false'" render -f "$QGF"
+renders_fail "guard: invalid mode fails the render"              "$QGM, got 'Bogus'" render --set services.assetRepository.runtimeQueryGuard.mode=Bogus
+renders_fail "guard: lower-case mode fails the render"           "$QGM, got 'enforce'" render --set services.assetRepository.runtimeQueryGuard.mode=enforce
+renders_fail "guard: boolean mode fails the render"              "$QGM, got 'false'" render --set services.assetRepository.runtimeQueryGuard.mode=false
+renders_fail "guard: numeric mode fails the render"              "$QGM, got '1'" render --set services.assetRepository.runtimeQueryGuard.mode=1
+renders_fail "guard: invalid mode fails with deploy false"       "$QGM, got 'LogOnly'" render --set services.assetRepository.runtimeQueryGuard.mode=LogOnly --set services.assetRepository.deploy=false
+OUT="$(render --set services.assetRepository.runtimeQueryGuard.maxPageSize=250)"
+check "guard: maxPageSize 250 is rendered"                       test "$(qg MAXPAGESIZE)" = 'value: "250"'
+OUT="$(render --set services.assetRepository.runtimeQueryGuard.maxPageSize=1)"
+check "guard: maxPageSize 1 (lower bound) is rendered"           test "$(qg MAXPAGESIZE)" = 'value: "1"'
+OUT="$(render --set services.assetRepository.runtimeQueryGuard.maxPageSize=2147483647)"
+check "guard: maxPageSize 2147483647 (upper bound) is rendered"  test "$(qg MAXPAGESIZE)" = 'value: "2147483647"'
+printf 'services:\n  assetRepository:\n    runtimeQueryGuard:\n      maxPageSize: 5000000\n' >"$QGF"
+OUT="$(render -f "$QGF")"
+check "guard: values-file number renders without float notation" test "$(qg MAXPAGESIZE)" = 'value: "5000000"'
+OUT="$(render --set services.assetRepository.runtimeQueryGuard.maxPageSize=null)"
+check "guard: null maxPageSize falls back to 1000"               test "$(qg MAXPAGESIZE)" = 'value: "1000"'
+renders_fail "guard: maxPageSize 0 fails the render"             "$QGP, got '0'" render --set services.assetRepository.runtimeQueryGuard.maxPageSize=0
+renders_fail "guard: negative maxPageSize fails the render"      "$QGP, got '-1'" render --set services.assetRepository.runtimeQueryGuard.maxPageSize=-1
+renders_fail "guard: maxPageSize above int32 fails the render"   "$QGP, got '2147483648'" render --set services.assetRepository.runtimeQueryGuard.maxPageSize=2147483648
+renders_fail "guard: text maxPageSize fails the render"          "$QGP, got 'many'" render --set-string services.assetRepository.runtimeQueryGuard.maxPageSize=many
+renders_fail "guard: empty maxPageSize fails the render"         "$QGP, got ''" render --set-string services.assetRepository.runtimeQueryGuard.maxPageSize=
+renders_fail "guard: boolean maxPageSize fails the render"       "$QGP, got 'true'" render --set services.assetRepository.runtimeQueryGuard.maxPageSize=true
+printf 'services:\n  assetRepository:\n    runtimeQueryGuard:\n      maxPageSize: 10.5\n' >"$QGF"
+renders_fail "guard: values-file fraction fails the whole-number check" "$QGP, got '10.5'" render -f "$QGF"
+renders_fail "guard: invalid maxPageSize fails with deploy false" "$QGP, got '0'" render --set services.assetRepository.runtimeQueryGuard.maxPageSize=0 --set services.assetRepository.deploy=false
+renders_fail "guard: unknown key fails the render"               "services.assetRepository.runtimeQueryGuard.maxTake is not a known value" render --set services.assetRepository.runtimeQueryGuard.maxTake=5
+renders_fail "guard: wrongly cased key fails the render"         "services.assetRepository.runtimeQueryGuard.Mode is not a known value" render --set services.assetRepository.runtimeQueryGuard.Mode=Enforce
+renders_fail "guard: unknown key fails with deploy false"        "services.assetRepository.runtimeQueryGuard.limit is not a known value" render --set services.assetRepository.runtimeQueryGuard.limit=5 --set services.assetRepository.deploy=false
+renders_fail "guard: runtimeQueryGuard false fails the render"   "services.assetRepository.runtimeQueryGuard must be a map with the keys mode and maxPageSize, got 'false'" render --set services.assetRepository.runtimeQueryGuard=false
+renders_fail "guard: runtimeQueryGuard text fails the render"    "services.assetRepository.runtimeQueryGuard must be a map with the keys mode and maxPageSize, got 'Enforce'" render --set services.assetRepository.runtimeQueryGuard=Enforce
+renders_fail "guard: runtimeQueryGuard empty string fails"       "services.assetRepository.runtimeQueryGuard must be a map with the keys mode and maxPageSize, got ''" render --set-string services.assetRepository.runtimeQueryGuard=
+printf 'services:\n  assetRepository:\n    runtimeQueryGuard: [Enforce]\n' >"$QGF"
+renders_fail "guard: values-file list fails also with deploy false" "services.assetRepository.runtimeQueryGuard must be a map" render -f "$QGF" --set services.assetRepository.deploy=false
+renders_fail "guard: misspelled key under assetRepository fails" "services.assetRepository.runtimeQueryGaurd" render --set services.assetRepository.runtimeQueryGaurd.mode=Enforce
+renders_fail "guard: wrongly cased key under assetRepository fails" "services.assetRepository.RuntimeQueryGuard is not a known value" render --set services.assetRepository.RuntimeQueryGuard.mode=Enforce
+renders_fail "guard: separated key under assetRepository fails"  "services.assetRepository.runtime_query_guard is not a known value" render --set services.assetRepository.runtime_query_guard.mode=Enforce
+renders_fail "guard: value on another service fails the render"  "services.communication.runtimeQueryGuard is not supported" render --set services.communication.runtimeQueryGuard.mode=Enforce
+OUT="$(render --set services.assetRepository.deploy=false)"
+check "guard: deploy false renders no guard variable"            bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$QG"
+rm -f "$QGF"
 
 exit $fail

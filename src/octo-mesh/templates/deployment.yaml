@@ -32,6 +32,9 @@
 {{- $_ := include "octo-mesh.workload-allow-list-env" (dict "cfg" ((.Values.services.communication | default dict).workloadAllowList)) }}
 {{- /* AB#8897: runtime query time limit, validated once and independent of deploy (output discarded) */}}
 {{- $_ := include "octo-mesh.runtime-query-env" (dict "runtimeQuery" .Values.services.assetRepository.runtimeQuery) }}
+{{- /* AB#10746: runtime query guard mode and page limit, validated once and independent of deploy (output discarded) */}}
+{{- $_ := include "octo-mesh.runtime-query-guard-env" (dict "cfg" .Values.services.assetRepository.runtimeQueryGuard) }}
+{{- include "octo-mesh.runtime-query-guard-validate" . }}
 {{- include "octo-mesh.gate-key-scan" (dict "node" .Values "path" "") }}
 {{- $global := . -}}
 {{- range $key, $svc := .Values.services }}

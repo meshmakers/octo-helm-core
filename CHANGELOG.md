@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added (AB#10746)
+- **octo-mesh: values `services.assetRepository.runtimeQueryGuard.mode` and `.maxPageSize`**, rendered as
+  `OCTO_RUNTIMEQUERYGUARD__MODE` and `OCTO_RUNTIMEQUERYGUARD__MAXPAGESIZE` on the asset repository only (section
+  `RuntimeQueryGuard`, AB#8793): the mode of the unbounded runtime-entity query guard (`Off`, `Warn` or `Enforce`) and its
+  page limit. Defaults `Warn` / `1000` = the service's code defaults, so no cluster changes behaviour; until now the chart
+  rendered neither variable and no cluster could be switched to `Enforce`. A mode other than exactly `Off`, `Warn` or
+  `Enforce` (also an unquoted `Off`, a number, `enforce`), a page size that is not a whole number from 1 to 2147483647, a
+  non-map `runtimeQueryGuard`, an unknown key under it, a look-alike key under `services.assetRepository` and the value
+  on another service fail the render, also with `deploy: false`. README section with the switch and rollback per cluster
+  (AB#8903); render tests section 35. No cluster values change here.
+
 ### Changed (AB#6550)
 - **octo-mesh: the blueprint catalog variables (`OCTO_PrivateOctoGitHubBlueprints__*`) are now rendered for the
   communication controller too**, from the same values `services.assetRepository.blueprintCatalog` (shared template
