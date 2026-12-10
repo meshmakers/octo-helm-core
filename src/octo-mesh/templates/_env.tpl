@@ -412,6 +412,7 @@ byte counts never render in float notation (1.048576e+08).
   value: {{ .previewMaxBytes | int64 | quote }}
 {{- end }}
 {{ include "octo-mesh.runtime-query-env" (dict "runtimeQuery" .global.Values.services.assetRepository.runtimeQuery) }}
+{{ include "octo-mesh.runtime-query-guard-env" (dict "cfg" .global.Values.services.assetRepository.runtimeQueryGuard) }}
 
 {{- else if eq .name "bot" -}}
 {{- $name := "OCTO_BOT" }}
@@ -1231,6 +1232,78 @@ output discarded, so an invalid value fails the render also when the asset repos
 {{- end }}
 - name: OCTO_RuntimeQuery__MaxTimeMs
   value: {{ $maxTimeMs | int64 | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.runtime-query-guard-env" -}}
+{{- /*
+AB#10746 (AB#8793): unbounded runtime-entity query guard of the asset repository (section "RuntimeQueryGuard",
+RuntimeQueryGuardOptions; octo-asset-repo-services docs/runtime-query-guard.md). Always rendered (chart default
+Warn / 1000 = the service's code default) so the mode in effect is visible on the deployment.
+  mode        - Off, Warn or Enforce as a string; unset, null or "" renders Warn. Anything else fails the render,
+                also an unquoted Off (YAML boolean false), a number and another casing (enforce).
+  maxPageSize - a whole number from 1 to 2147483647; unset or null renders 1000. Anything else (fraction, text, 0,
+                negative) fails the render: the service would silently fall back to 1000 for a value below 1.
+runtimeQueryGuard must be a map (or unset/null) and holds no other key. Rendered on the asset repository;
+deployment.yaml also calls it once per render with the output discarded, so an invalid value fails the render
+also when the asset repository is not deployed.
+*/ -}}
+{{- $cfg := .cfg }}
+{{- if kindIs "invalid" $cfg }}
+{{- $cfg = dict }}
+{{- end }}
+{{- /* Checked before reading keys: a falsy non-map (false, 0, "") must not fall back to the defaults silently. */}}
+{{- if not (kindIs "map" $cfg) }}
+{{- fail (printf "services.assetRepository.runtimeQueryGuard must be a map with the keys mode and maxPageSize, got '%v'" $cfg) }}
+{{- end }}
+{{- range $key, $_ := $cfg }}
+{{- if not (has $key (list "mode" "maxPageSize")) }}
+{{- fail (printf "services.assetRepository.runtimeQueryGuard.%s is not a known value: known are mode (Off, Warn or Enforce) and maxPageSize" $key) }}
+{{- end }}
+{{- end }}
+{{ include "octo-mesh.tenant-authorization-mode-env" (dict "key" "services.assetRepository.runtimeQueryGuard.mode" "mode" (index $cfg "mode") "env" "OCTO_RUNTIMEQUERYGUARD__MODE" "allowed" (list "Off" "Warn" "Enforce") "default" "Warn") }}
+{{- /* not "get": it answers "" for a missing key, which would then fail as text */}}
+{{- $max := index $cfg "maxPageSize" }}
+{{- if kindIs "invalid" $max }}
+{{- $max = 1000 }}
+{{- end }}
+{{- /* Helm 3.18.0 loads chart values as json.Number (a string kind); convert it, text still fails below. */}}
+{{- if eq (typeOf $max) "json.Number" }}
+{{- $max = float64 $max }}
+{{- end }}
+{{- $maxMsg := printf "services.assetRepository.runtimeQueryGuard.maxPageSize must be a whole number from 1 to 2147483647, got '%v'" $max }}
+{{- if not (or (kindIs "float64" $max) (kindIs "int64" $max) (kindIs "int" $max)) }}
+{{- fail $maxMsg }}
+{{- end }}
+{{- if or (lt (float64 $max) 1.0) (gt (float64 $max) 2147483647.0) (ne (float64 (int64 $max)) (float64 $max)) }}
+{{- fail $maxMsg }}
+{{- end }}
+- name: OCTO_RUNTIMEQUERYGUARD__MAXPAGESIZE
+  value: {{ $max | int64 | quote }}
+{{- end }}
+
+{{- define "octo-mesh.runtime-query-guard-validate" -}}
+{{- /*
+AB#10746: refuses the guard value where it would be ignored silently, so a cluster meant for Enforce never stays on
+Warn unnoticed: on any other service, and a misspelled or wrongly cased key under services.assetRepository (any key
+whose lower-cased name without non-alphanumerics contains "queryg", so also runtimeQueryGaurd, but is not exactly
+runtimeQueryGuard). The value itself is validated by "octo-mesh.runtime-query-guard-env". Called from deployment.yaml
+with the chart root; renders nothing.
+*/ -}}
+{{- range $name, $svc := .Values.services }}
+{{- if kindIs "map" $svc }}
+{{- range $k, $v := $svc }}
+{{- if contains "queryg" (regexReplaceAll "[^a-z0-9]" (lower $k) "") }}
+{{- if ne $name "assetRepository" }}
+{{- if not (or (kindIs "invalid" $v) (and (kindIs "string" $v) (eq $v ""))) }}
+{{- fail (printf "services.%s.%s is not supported: only services.assetRepository.runtimeQueryGuard sets the runtime query guard" $name $k) }}
+{{- end }}
+{{- else if ne $k "runtimeQueryGuard" }}
+{{- fail (printf "services.assetRepository.%s is not a known value: did you mean services.assetRepository.runtimeQueryGuard (mode, maxPageSize)?" $k) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

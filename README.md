@@ -426,6 +426,41 @@ default (120000) applies. Any other key under `runtimeQuery` (for example MongoD
 render instead of being ignored, and so does a `runtimeQuery` that is not a map (`false`, `0`, `""`, text). Raise it per cluster only for a measured
 reason (the query durations of that cluster).
 
+### Unbounded runtime query guard (AB#10746)
+
+The asset repository flags a runtime-entity query at the GraphQL API boundary that asks for no page size (`first`) or
+for one above the limit (section `RuntimeQueryGuard`, AB#8793; octo-asset-repo-services `docs/runtime-query-guard.md`).
+`Off` checks nothing; `Warn` lets the query run and writes one warning plus the metric
+`octo_asset_runtime_query_unbounded_total` per query; `Enforce` refuses it with `ASSET1007` before the entities are read.
+
+| Value | Default | Environment variable |
+|---|---|---|
+| `services.assetRepository.runtimeQueryGuard.mode` = `Off` \| `Warn` \| `Enforce` | `Warn` | `OCTO_RUNTIMEQUERYGUARD__MODE` |
+| `services.assetRepository.runtimeQueryGuard.maxPageSize` | `1000` | `OCTO_RUNTIMEQUERYGUARD__MAXPAGESIZE` |
+
+Both are always rendered on the asset repository only; the defaults equal the service's code defaults, so a cluster
+that sets nothing behaves as before. An unset, `null` or empty `mode` renders `Warn`, an unset or `null` `maxPageSize`
+renders `1000`. The render fails, also when the asset repository is not deployed (`deploy: false`), on: a mode other
+than exactly `Off`, `Warn` or `Enforce` (another casing such as `enforce`, a number, a boolean); a `maxPageSize` that is
+not a whole number from `1` to `2147483647` (`0`, negative, a fraction, text; the service would silently fall back to
+`1000` below `1`); a `runtimeQueryGuard` that is not a map; any other key under it; a key under `services.assetRepository`
+that looks like it but is not exactly `runtimeQueryGuard` (`RuntimeQueryGuard`, `runtime_query_guard`,
+`runtimeQueryGaurd`); and the value under any other service. In a values file write `mode: "Off"` with quotes: an
+unquoted `Off` is a YAML boolean and fails.
+
+**Switching a cluster** (AB#8903): set the value in `octo-mesh-deployment/clusters/<cluster>/values-octo-mesh.yaml`
+
+```yaml
+services:
+  assetRepository:
+    runtimeQueryGuard:
+      mode: "Enforce"
+```
+
+and roll it out with the octo-mesh CD. test-2 first; staging-1, prod-1 and prod-2 only with the human's go for that
+cluster. Rollback: set `mode: "Warn"` (or remove the key) and run the octo-mesh CD again. The service reads the options
+per query; the changed environment variable restarts the asset repository pods with the rollout.
+
 ### Refinery Studio: Azure DevOps link base (AB#10170)
 
 The Decisions page of Refinery Studio links a decision request's `AB#<id>` reference to

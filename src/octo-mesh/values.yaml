@@ -606,6 +606,22 @@ services:
     # whole number, text) fails the render. Blueprint installs and CK migrations run without the limit.
     runtimeQuery:
       maxTimeMs: 120000
+    # Unbounded runtime-entity query guard (AB#8793, chart value AB#10746; configuration section RuntimeQueryGuard,
+    # octo-asset-repo-services docs/runtime-query-guard.md). Rendered as OCTO_RUNTIMEQUERYGUARD__MODE and
+    # OCTO_RUNTIMEQUERYGUARD__MAXPAGESIZE on this service only. A runtime-entity query at the GraphQL API boundary
+    # without first (or with first above maxPageSize) is "unbounded".
+    #   mode Off     - no check, no log, no metric.
+    #        Warn    - default (= the service's code default): the query runs; one warning and the metric
+    #                  octo_asset_runtime_query_unbounded_total per query.
+    #        Enforce - the query is refused with ASSET1007 before the entities are read.
+    #   maxPageSize  - largest page (first) a query may ask for, a whole number from 1 to 2147483647, default 1000.
+    # Any other mode (also another casing) or page size fails the render, as does an unknown key under
+    # runtimeQueryGuard or the value on another service. Quote the mode in a values file: an unquoted Off is a YAML
+    # boolean and fails. Switch per cluster in octo-mesh-deployment (AB#8903): test-2 first, other clusters only with
+    # the human's go; rollback = mode "Warn" and the octo-mesh CD.
+    runtimeQueryGuard:
+      mode: Warn
+      maxPageSize: 1000
     # CK method idempotency (AB#8280). Key id of the fingerprint key
     # (Methods:Idempotency:Fingerprint:Current:Id, 1-64 chars of A-Za-z0-9._-). The id is public and stored
     # with every fingerprint; the secret half is secrets.methodsFingerprintCurrentSecret. Empty (default) =
