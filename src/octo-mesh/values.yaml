@@ -417,8 +417,16 @@ services:
     # A prefix shorter than 3 characters or one covering a reserved family (xt_, octo-) fails the render (the service would
     # ignore it); any other key under clientProvisioning fails it too. Read at start: the CD rollout restarts identity.
     # Rollback: remove the entry and run the CD again. An identity image without AB#10427 ignores the variable.
+    # AB#10818: allowedRoleNames = Identity:ClientProvisioning:AllowedRoleNames (System.Identity 3.11.0), the role names the
+    # provisioner may give with Client.AddRole to a client it provisioned itself, rendered as
+    # OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDROLENAMES__<index> on identity only.
+    #   [] (default) - nothing rendered; the provisioner assigns no role (fail-closed, enrolment fails at add-role).
+    #   ["AgentSessionReporter"] - the only production content (agent host enrolment).
+    # A platform role (TenantManagement, UserManagement, SecretManagement, AdminPanelManagement, AiBudgetAdmin,
+    # ClientProvisioning) fails the render. The CD rollout restarts identity. Rollback: remove the entry, run the CD again.
     clientProvisioning:
       allowedClientIdPrefixes: []
+      allowedRoleNames: []
 
     signingKey:
       # certificate with private and public key in pfx format, by command arg

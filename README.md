@@ -172,6 +172,16 @@ any other key under `clientProvisioning`. Identity reads the value at start (the
 remove the entry and run the CD again. An identity image without AB#10427 ignores the variable. Service side:
 `octo-identity-services` `ClientProvisioningRules`.
 
+| Value (AB#10818) | Default | Environment variable |
+|---|---|---|
+| `services.identity.clientProvisioning.allowedRoleNames` (list) | `[]`, nothing rendered | `OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDROLENAMES__<index>` (identity only) |
+
+The role names the provisioner may give with `Client.AddRole` to a client it provisioned itself (System.Identity 3.11.0).
+Empty: it assigns no role (fail-closed; agent host enrolment fails at add-role). Production content: `["AgentSessionReporter"]`.
+A platform role name (`TenantManagement`, `UserManagement`, `SecretManagement`, `AdminPanelManagement`, `AiBudgetAdmin`,
+`ClientProvisioning`) fails the render. Rollback = remove the entry and run the CD again. An identity image without
+AB#10818 ignores the variable.
+
 ### Identity password methods on the bus (AB#8603)
 
 | Value | Default (unset) | Environment variable |

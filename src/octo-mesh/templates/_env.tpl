@@ -315,7 +315,7 @@ the service default (false). A non-boolean value fails the render. */}}
 - name: OCTO_Methods__Identity__EnablePasswordMethods
   value: {{ $identityMethods.enablePasswordMethods | quote }}
 {{- end }}
-{{- /* AB#10427 / AB#10089: client id prefixes a holder of the identity role ClientProvisioning may create clients under.
+{{- /* AB#10427 / AB#10089 / AB#10818: client id prefixes and role names a holder of the identity role ClientProvisioning may use.
 Rendered only when the list is not empty: unset or empty keeps the service default (empty = the role admits nothing). */}}
 {{- include "octo-mesh.client-provisioning-env" (dict "cp" (.global.Values.services.identity.clientProvisioning)) }}
 {{- if .global.Values.services.studio.publicUri }}
@@ -1513,7 +1513,7 @@ fails the render.
 {{- $cp := .cp | default dict }}
 {{- if not (kindIs "map" $cp) }}{{- fail "services.identity.clientProvisioning must be a map" }}{{- end }}
 {{- range $k, $_ := $cp }}
-{{- if ne $k "allowedClientIdPrefixes" }}{{- fail (printf "services.identity.clientProvisioning.%s is not a known value: the only known value is allowedClientIdPrefixes" $k) }}{{- end }}
+{{- if not (has $k (list "allowedClientIdPrefixes" "allowedRoleNames")) }}{{- fail (printf "services.identity.clientProvisioning.%s is not a known value: the known values are allowedClientIdPrefixes and allowedRoleNames" $k) }}{{- end }}
 {{- end }}
 {{- $list := dig "allowedClientIdPrefixes" nil $cp }}
 {{- if and (hasKey $cp "allowedClientIdPrefixes") (not (kindIs "invalid" $list)) (not (kindIs "slice" $list)) }}{{- fail "services.identity.clientProvisioning.allowedClientIdPrefixes must be a list of client id prefixes" }}{{- end }}
@@ -1528,5 +1528,23 @@ fails the render.
 {{- end }}
 - name: {{ printf "OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__%d" $i }}
   value: {{ $p | quote }}
+{{- end }}
+{{- /* AB#10818: Identity:ClientProvisioning:AllowedRoleNames, the role names a holder of ClientProvisioning may give to a client
+it provisioned itself (Client.AddRole). Same shape as the prefixes: list, index binding, empty or unset renders nothing
+(fail-closed: the provisioner assigns no role, enrolment fails at add-role). The service ignores a platform role name; the
+chart refuses the well-known privileged ones so that a typo or a wrong copy never looks like an active setting. */ -}}
+{{- $roles := dig "allowedRoleNames" nil $cp }}
+{{- if and (hasKey $cp "allowedRoleNames") (not (kindIs "invalid" $roles)) (not (kindIs "slice" $roles)) }}{{- fail "services.identity.clientProvisioning.allowedRoleNames must be a list of role names" }}{{- end }}
+{{- range $i, $n := $roles }}
+{{- if not (and (kindIs "string" $n) (regexMatch "^[A-Za-z][A-Za-z0-9._-]{2,63}$" $n)) }}
+{{- fail (printf "services.identity.clientProvisioning.allowedRoleNames[%d] must be a role name of letters, digits, dot, dash or underscore, 3 to 64 characters, starting with a letter" $i) }}
+{{- end }}
+{{- range $r := list "TenantManagement" "UserManagement" "SecretManagement" "AdminPanelManagement" "AiBudgetAdmin" "ClientProvisioning" }}
+{{- if eq (lower $n) (lower $r) }}
+{{- fail (printf "services.identity.clientProvisioning.allowedRoleNames[%d] '%s' is a platform role: the service ignores it, a provisioning client never gets it" $i $n) }}
+{{- end }}
+{{- end }}
+- name: {{ printf "OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDROLENAMES__%d" $i }}
+  value: {{ $n | quote }}
 {{- end }}
 {{- end -}}

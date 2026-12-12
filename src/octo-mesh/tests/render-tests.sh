@@ -1273,6 +1273,21 @@ renders_fail "clientProvisioning reserved octo-"      "covers the reserved clien
 renders_fail "clientProvisioning prefix of octo-"     "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=oct'
 renders_fail "clientProvisioning upper-case reserved" "covers the reserved client id family 'octo-'" render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=OCTO-x'
 renders_fail "clientProvisioning unknown key"         "services.identity.clientProvisioning.allowedPrefixes is not a known value" render --set 'services.identity.clientProvisioning.allowedPrefixes[0]=agent-host-'
+# AB#10818: allowedRoleNames -> OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDROLENAMES__<i>, identity only, closed by default
+check "allowedRoleNames default: no ALLOWEDROLENAMES"             bash -c '! grep -q "$1" <<<"$0"' "$(render)" "${CP}ALLOWEDROLENAMES"
+OUT="$(render --set 'services.identity.clientProvisioning.allowedRoleNames=null')"
+check "allowedRoleNames null: nothing rendered"                   bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${CP}ALLOWEDROLENAMES"
+OUT="$(render --set 'services.identity.clientProvisioning.allowedRoleNames[0]=AgentSessionReporter')"
+check "allowedRoleNames: rendered once"                           test "$(grep -c "name: ${CP}ALLOWEDROLENAMES__0\$" <<<"$OUT")" = 1
+check "allowedRoleNames: value"                                   test "$(grep -A1 "name: ${CP}ALLOWEDROLENAMES__0\$" <<<"$OUT" | grep -c 'value: "AgentSessionReporter"')" = 1
+check "allowedRoleNames: identity only (one rendering)"           test "$(grep -c "$CP" <<<"$OUT")" = 1
+check "allowedRoleNames: no prefix rendered"                      bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${CP}ALLOWEDCLIENTIDPREFIXES"
+OUT="$(render --set 'services.identity.clientProvisioning.allowedClientIdPrefixes[0]=agent-host-' --set 'services.identity.clientProvisioning.allowedRoleNames[0]=AgentSessionReporter')"
+check "prefix and role name together: both rendered"              test "$(grep -cE "name: ${CP}(ALLOWEDCLIENTIDPREFIXES|ALLOWEDROLENAMES)__0\$" <<<"$OUT")" = 2
+renders_fail "allowedRoleNames not a list"           "allowedRoleNames must be a list" render --set 'services.identity.clientProvisioning.allowedRoleNames=AgentSessionReporter'
+renders_fail "allowedRoleNames blank inside"         "allowedRoleNames[0] must be a role name" render --set 'services.identity.clientProvisioning.allowedRoleNames[0]=Agent Session'
+renders_fail "allowedRoleNames platform role"        "allowedRoleNames[0] 'TenantManagement' is a platform role" render --set 'services.identity.clientProvisioning.allowedRoleNames[0]=TenantManagement'
+renders_fail "allowedRoleNames platform role, case"  "'clientprovisioning' is a platform role" render --set 'services.identity.clientProvisioning.allowedRoleNames[0]=clientprovisioning'
 
 # 34. AB#6550: the blueprint catalog variables reach the communication controller from the same values as the asset
 #     repository (services.assetRepository.blueprintCatalog), so the controller reads installed seeds (pipeline role
