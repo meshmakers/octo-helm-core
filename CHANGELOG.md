@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added (AB#10868)
+- **octo-mesh: value `services.bot.fixupScripts.enabled`** (YAML boolean, default `false`), rendered as
+  `OCTO_BOT__FIXUPSCRIPTS__ENABLED` on the bot only, always (`"false"` unless the value is `true`): the switch of the bot's
+  fixup script run (`Bot:FixupScripts:Enabled`). A fixup script runs with the bot's MongoDB admin account; while the switch
+  is off the bot refuses `run-fixup-scripts` and a queued fixup job runs no script. Every bot Deployment gets the new
+  variable with `"false"`, which matches the bot's own default. A non-boolean value (also a quoted `"true"`), an unknown
+  key under `fixupScripts`, a non-map `fixupScripts`, a look-alike key under `services.bot`, the value on another service
+  or at the root fail the render, also with `deploy: false`. README section; render tests section 36. No cluster values
+  change here.
+
 ### Added (AB#10746)
 - **octo-mesh: values `services.assetRepository.runtimeQueryGuard.mode` and `.maxPageSize`**, rendered as
   `OCTO_RUNTIMEQUERYGUARD__MODE` and `OCTO_RUNTIMEQUERYGUARD__MAXPAGESIZE` on the asset repository only (section

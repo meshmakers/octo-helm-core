@@ -433,6 +433,8 @@ byte counts never render in float notation (1.048576e+08).
 {{- include "octo-mesh.bot-storage-env" . }}
 {{- /* AB#9319 index upgrade schedule; renders nothing with the defaults. */}}
 {{- include "octo-mesh.bot-index-upgrade-env" . }}
+{{- /* AB#10868 fixup scripts switch; always rendered, "false" by default. */}}
+{{- include "octo-mesh.bot-fixup-scripts-env" . }}
 
 {{- else if eq .name "communication" -}}
 {{- $name := "OCTO_COMMUNICATIONCONTROLLER" }}

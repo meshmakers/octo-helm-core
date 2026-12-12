@@ -314,6 +314,21 @@ other service fail the render as well, instead of being ignored.
 Switch a production cluster on (`schedule: Window` with `window.enabled: true`) only after the developer's go for that
 cluster and after measuring the duration on a copy (rollout procedure in octo-bot-services `docs/index-upgrade.md`). The
 cluster values live in `octo-mesh-deployment`.
+### Bot fixup scripts switch (AB#10868)
+
+A fixup script is a MongoDB shell script stored in a tenant's `System.Bot/Fixup` entities; `RunFixupScripts` runs it with
+the bot's MongoDB admin account. The bot runs none unless the cluster switches it on:
+
+| Value | Default | Rendered variable (bot only, always) |
+| --- | --- | --- |
+| `services.bot.fixupScripts.enabled` = `true` \| `false` (YAML boolean) | `false` | `OCTO_BOT__FIXUPSCRIPTS__ENABLED` = `"false"` / `"true"` |
+
+While it is `false`, `POST {tenantId}/v1/jobs/run-fixup-scripts` answers `400 FixupScriptsDisabled` and a queued fixup
+job runs no script. A value that is not a YAML boolean (also a quoted `"true"`), a key under `fixupScripts` other than
+`enabled`, a `fixupScripts` that is no map, a look-alike key under `services.bot` (`FixupScripts`, `fixup_scripts`,
+`fixupScript`), the value on another service or at the root fail the render, also with `deploy: false`. Render tests
+section 36. Switch a cluster on only with the developer's go for that cluster; no cluster values change here.
+
 ### GraphQL mutation scope gate (AB#9310)
 
 The asset repository requires the scope `octo_api` on the token of a generic GraphQL mutation once its configuration
