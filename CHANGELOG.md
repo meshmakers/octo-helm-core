@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added (AB#10818)
+- **octo-mesh: value `services.identity.clientProvisioning.allowedRoleNames`** (list, default `[]`), rendered as
+  `OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDROLENAMES__<index>` on the identity service only
+  (`Identity:ClientProvisioning:AllowedRoleNames`, System.Identity 3.11.0): the role names a holder of the identity role
+  `ClientProvisioning` may give with `Client.AddRole` to a client it provisioned itself; the only production content is
+  `AgentSessionReporter` (agent host enrolment). Empty renders nothing, so the manifests of a cluster that does not set it
+  are unchanged (the provisioner then assigns no role: fail-closed, enrolment fails at add-role). An entry that is not a
+  role name (letters, digits, dot, dash, underscore, 3 to 64 characters), a well-known platform role (`TenantManagement`,
+  `UserManagement`, `SecretManagement`, `AdminPanelManagement`, `AiBudgetAdmin`, `ClientProvisioning`) and a non-list
+  value fail the render. README section; render tests section 33. No cluster values change here.
+
 ### Added (AB#10868)
 - **octo-mesh: value `services.bot.fixupScripts.enabled`** (YAML boolean, default `false`), rendered as
   `OCTO_BOT__FIXUPSCRIPTS__ENABLED` on the bot only, always (`"false"` unless the value is `true`): the switch of the bot's
