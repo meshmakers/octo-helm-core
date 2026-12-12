@@ -830,6 +830,12 @@ services:
       # name of the account to create or use; empty with create=true = the bot's full name
       name: ""
       annotations: {}
+    # Fixup scripts (AB#10868), env OCTO_BOT__FIXUPSCRIPTS__ENABLED (Bot:FixupScripts:Enabled). A fixup script is a
+    # MongoDB shell script stored in a tenant's System.Bot/Fixup entities; the bot runs it with its MongoDB admin
+    # account. Off by default: run-fixup-scripts answers 400 FixupScriptsDisabled and a queued fixup job runs no script.
+    # Only a YAML boolean is accepted. Switch a cluster on only with the developer's go for that cluster.
+    fixupScripts:
+      enabled: false
     # Paging index upgrade (AB#9319; bot-services AB#9118, octo-bot-services docs/index-upgrade.md), env
     # OCTO_INDEXUPGRADE__*. Every key is optional: unset (null) renders nothing and the service keeps its code
     # default (schedule Window with the window off: no index is built). A set value is validated and fails the

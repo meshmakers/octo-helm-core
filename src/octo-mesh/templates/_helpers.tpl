@@ -315,6 +315,60 @@ nothing.
 {{- end }}
 
 {{/*
+AB#10868: fixup scripts switch of the bot (Bot:FixupScripts:Enabled). Always rendered on the bot container, "false" unless
+services.bot.fixupScripts.enabled is the YAML boolean true. A fixup script runs with the bot's MongoDB admin account, so the
+chart default stays off; switch a cluster on only with the developer's go for that cluster. Checked by
+octo-mesh.bot-fixup-scripts-check.
+*/}}
+{{- define "octo-mesh.bot-fixup-scripts-env" -}}
+{{- $fs := .svc.fixupScripts | default dict }}
+- name: OCTO_BOT__FIXUPSCRIPTS__ENABLED
+  value: {{ ternary "true" "false" (and (kindIs "bool" $fs.enabled) $fs.enabled) | quote }}
+{{- end }}
+
+{{/*
+AB#10868: checks services.bot.fixupScripts once per render, also when bot is not deployed (deploy: false). Fails the
+render on: fixupScripts that is not a map, a key under it other than enabled, enabled that is not a YAML boolean (a quoted
+"true" too), and a key that looks like the switch (lower-cased, only a-z kept, containing "fixupscript") under services or
+at the root other than exactly services.bot.fixupScripts - such a value would be ignored and leave the switch off without
+notice. Called from deployment.yaml with the chart root; renders nothing.
+*/}}
+{{- define "octo-mesh.bot-fixup-scripts-check" -}}
+{{- range $k, $v := .Values }}
+{{- if contains "fixupscript" (regexReplaceAll "[^a-z]" (lower $k) "") }}
+{{- fail (printf "%s is not supported: the fixup scripts switch is services.bot.fixupScripts.enabled" $k) }}
+{{- end }}
+{{- end }}
+{{- range $name, $svc := .Values.services }}
+{{- if kindIs "map" $svc }}
+{{- range $k, $v := $svc }}
+{{- if contains "fixupscript" (regexReplaceAll "[^a-z]" (lower $k) "") }}
+{{- if ne $name "bot" }}
+{{- fail (printf "services.%s.%s is not supported: only services.bot runs fixup scripts (services.bot.fixupScripts.enabled)" $name $k) }}
+{{- else if ne $k "fixupScripts" }}
+{{- fail (printf "services.bot.%s is not a known value: did you mean services.bot.fixupScripts?" $k) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $fs := (.Values.services.bot | default dict).fixupScripts }}
+{{- if not (kindIs "invalid" $fs) }}
+{{- if not (kindIs "map" $fs) }}
+{{- fail (printf "services.bot.fixupScripts must be a map with the key enabled, got '%v'" $fs) }}
+{{- end }}
+{{- range $k, $_ := $fs }}
+{{- if ne $k "enabled" }}
+{{- fail (printf "services.bot.fixupScripts.%s is not a known value (enabled)" $k) }}
+{{- end }}
+{{- end }}
+{{- if and (not (kindIs "invalid" $fs.enabled)) (not (kindIs "bool" $fs.enabled)) }}
+{{- fail (printf "services.bot.fixupScripts.enabled must be true or false (a YAML boolean), got '%v'" $fs.enabled) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
 AB#5560 bot storage env: pre-sweep backup path on the PVC and OCTO_ARTIFACTSTORAGE__* (config section
 ArtifactStorage, octo-common-services AB#5561). Credentials only as secretKeyRef into an existing Secret.
 Renders nothing with the defaults.

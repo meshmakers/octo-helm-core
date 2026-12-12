@@ -12,6 +12,7 @@
 # default writer mode of the runtime engine (AB#10093).
 # Blueprint catalog variables on the communication controller (AB#6550).
 # Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
+# Bot fixup scripts switch (AB#10868).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -1370,5 +1371,39 @@ renders_fail "guard: value on another service fails the render"  "services.commu
 OUT="$(render --set services.assetRepository.deploy=false)"
 check "guard: deploy false renders no guard variable"            bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$QG"
 rm -f "$QGF"
+
+
+# 36. AB#10868: bot fixup scripts switch (services.bot.fixupScripts.enabled, OCTO_BOT__FIXUPSCRIPTS__ENABLED), bot only,
+# always rendered and "false" unless the value is the YAML boolean true (fail closed).
+fs() { tr -d '\r' <<<"$OUT" | grep -A1 "name: OCTO_BOT__FIXUPSCRIPTS__ENABLED\$" | grep -o 'value: .*'; }
+FSF="$(mktemp)"
+OUT="$(render)"
+check "fixup: default renders exactly one switch, \"false\""        test "$(grep -c 'OCTO_BOT__FIXUPSCRIPTS__ENABLED' <<<"$OUT") $(fs)" = '1 value: "false"'
+check "fixup: switch is rendered in the bot Deployment only"       test "$(tr -d '\r' <<<"$OUT" | awk 'BEGIN{RS="\n---\n"} /OCTO_BOT__FIXUPSCRIPTS__ENABLED/' | grep -E '^kind:|^  name:' | tr '\n' ' ')" = 'kind: Deployment   name: t-bot-services '
+OUT="$(render --set services.bot.fixupScripts.enabled=true)"
+check "fixup: enabled=true renders \"true\""                        test "$(fs)" = 'value: "true"'
+OUT="$(render --set services.bot.fixupScripts.enabled=false)"
+check "fixup: enabled=false renders \"false\""                      test "$(fs)" = 'value: "false"'
+OUT="$(render --set services.bot.fixupScripts.enabled=null)"
+check "fixup: null enabled renders \"false\""                       test "$(fs)" = 'value: "false"'
+OUT="$(render --set services.bot.fixupScripts=null)"
+check "fixup: null fixupScripts renders \"false\""                  test "$(fs)" = 'value: "false"'
+printf 'services:\n  bot:\n    fixupScripts:\n      enabled: true\n' >"$FSF"
+OUT="$(render -f "$FSF")"
+check "fixup: values file with enabled: true renders \"true\""      test "$(fs)" = 'value: "true"'
+OUT="$(render --set services.bot.deploy=false --set services.bot.fixupScripts.enabled=true)"
+check "fixup: deploy false renders no switch"                      bash -c '! grep -q OCTO_BOT__FIXUPSCRIPTS <<<"$0"' "$OUT"
+renders_fail "fixup: quoted \"true\" fails the render"              "services.bot.fixupScripts.enabled must be true or false (a YAML boolean), got 'true'" render --set-string services.bot.fixupScripts.enabled=true
+renders_fail "fixup: text enabled fails the render"                "services.bot.fixupScripts.enabled must be true or false (a YAML boolean), got 'yes'" render --set-string services.bot.fixupScripts.enabled=yes
+renders_fail "fixup: numeric enabled fails the render"             "services.bot.fixupScripts.enabled must be true or false (a YAML boolean), got '1'" render --set services.bot.fixupScripts.enabled=1
+renders_fail "fixup: invalid enabled fails with deploy false"      "services.bot.fixupScripts.enabled must be true or false" render --set-string services.bot.fixupScripts.enabled=on --set services.bot.deploy=false
+renders_fail "fixup: fixupScripts true fails the render"           "services.bot.fixupScripts must be a map with the key enabled, got 'true'" render --set services.bot.fixupScripts=true
+renders_fail "fixup: unknown key under fixupScripts fails"         "services.bot.fixupScripts.Enabled is not a known value (enabled)" render --set services.bot.fixupScripts.Enabled=true
+renders_fail "fixup: wrongly cased key under bot fails"            "services.bot.FixupScripts is not a known value" render --set services.bot.FixupScripts.enabled=true
+renders_fail "fixup: separated key under bot fails"                "services.bot.fixup_scripts is not a known value" render --set services.bot.fixup_scripts.enabled=true
+renders_fail "fixup: singular key under bot fails"                 "services.bot.fixupScript is not a known value" render --set services.bot.fixupScript.enabled=true
+renders_fail "fixup: value on another service fails"               "services.assetRepository.fixupScripts is not supported" render --set services.assetRepository.fixupScripts.enabled=true
+renders_fail "fixup: value at the root fails"                      "fixupScripts is not supported" render --set fixupScripts.enabled=true
+rm -f "$FSF"
 
 exit $fail
