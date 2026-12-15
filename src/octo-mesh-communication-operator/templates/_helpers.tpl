@@ -418,13 +418,35 @@ true
 {{- end -}}
 {{- end }}
 
+{{- define "octo-mesh-operator.read-guard-take" -}}
+{{- /*
+AB#11141: a node read cap of the operator (operator.runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake) as a
+whole number from 1 to 2147483647, else the render fails (a boolean, a list, a fraction, 0, a negative number, text).
+Called with (list key value); outputs the integer.
+*/ -}}
+{{- $key := index . 0 }}
+{{- $value := index . 1 }}
+{{- $message := printf "operator.%s must be a whole number from 1 to 2147483647, got '%v'" $key $value }}
+{{- if or (kindIs "bool" $value) (kindIs "map" $value) (kindIs "slice" $value) (and (kindIs "string" $value) (not (regexMatch "^[1-9][0-9]*$" $value))) }}
+{{- fail $message }}
+{{- end }}
+{{- if and (or (kindIs "float64" $value) (kindIs "float32" $value)) (ne (float64 $value) (floor $value)) }}
+{{- fail $message }}
+{{- end }}
+{{- if or (lt (float64 $value) 1.0) (gt (float64 $value) 2147483647.0) }}
+{{- fail $message }}
+{{- end }}
+{{- $value | int64 }}
+{{- end }}
+
 {{- define "octo-mesh-operator.default-write-key-scan" -}}
 {{- /*
 AB#10093: walks the whole values tree (maps and lists, every depth, also outside operator) and fails the render on
 every key that looks like the default writer mode but is not operator.defaultWriteMode - lower-cased, every character
 other than a-z and 0-9 removed, containing "defaultwrit". So a value copied from the octo-mesh chart
 (dataPermissions.defaultWriteMode at the root), a nested or misspelled key fails instead of leaving every mesh adapter
-on the lower bound AuditOnly. AB#10577: the same for "typeroles(s)mod" outside operator.typeRolesMode. Called with
+on the lower bound AuditOnly. AB#10577: the same for "typeroles(s)mod" outside operator.typeRolesMode. AB#11141:
+the same for "readguard" outside the three operator.runtimeReadGuard* values. Called with
 (dict "node" .Values "path" ""); renders nothing.
 */ -}}
 {{- $path := .path }}
@@ -439,6 +461,10 @@ on the lower bound AuditOnly. AB#10577: the same for "typeroles(s)mod" outside o
 {{- /* AB#10577: the same for the mode of the per-type writer sets */ -}}
 {{- if and (regexMatch "typeroles?" $norm) (ne $full "operator.typeRolesMode") }}
 {{- fail (printf "%s is not a known value: the mode of the per-type writer sets of the workloads is set only by operator.typeRolesMode (Off, AuditOnly or Enforce)" $full) }}
+{{- end }}
+{{- /* AB#11141: the same for the node read guard (e.g. runtimeReadGuard.mode copied from the octo-mesh chart) */ -}}
+{{- if and (regexMatch "readguard" $norm) (not (has $full (list "operator.runtimeReadGuardMode" "operator.runtimeReadGuardDefaultTake" "operator.runtimeReadGuardMaxResultTake"))) }}
+{{- fail (printf "%s is not a known value: the node read guard of the adapters is set only by operator.runtimeReadGuardMode, operator.runtimeReadGuardDefaultTake and operator.runtimeReadGuardMaxResultTake" $full) }}
 {{- end }}
 {{- include "octo-mesh-operator.default-write-key-scan" (dict "node" $v "path" $full) }}
 {{- end }}

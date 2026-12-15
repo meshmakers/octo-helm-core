@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added (AB#11141)
+- **octo-mesh-communication-operator: values `operator.runtimeReadGuardMode`, `operator.runtimeReadGuardDefaultTake` and
+  `operator.runtimeReadGuardMaxResultTake`** (all empty by default), rendered as `OPERATOR__RUNTIMEREADGUARDMODE`,
+  `OPERATOR__RUNTIMEREADGUARDDEFAULTTAKE` and `OPERATOR__RUNTIMEREADGUARDMAXRESULTTAKE` only when set: an operator with
+  AB#11141 projects them into every workload as `runtimeReadGuard.mode` / `defaultTake` / `maxResultTake` (lowest layer)
+  and passes the mode as the lower bound `runtimeReadGuard.minimumMode` to the `octo-mesh-adapter` and `octo-eda-adapter`
+  charts (a per-adapter override may raise the mode, never lower it). The mode must be `Off`, `Warn` or `Enforce` as a
+  string, each cap a whole number from 1 to 2147483647; anything else, also a YAML boolean, and a `readguard` key
+  anywhere else in the values fail the render. Empty renders nothing, so no manifest changes. **Breaking with `Enforce`:
+  the operator refuses the deploy of every adapter of those charts whose rendered release does not run `Enforce` (chart
+  versions that do not read `runtimeReadGuard.minimumMode` yet) - such an adapter keeps its running revision; release
+  those charts first.** README table; render tests section 32c. No cluster values change: AB#10749 sets them.
+
 ### Added (AB#10818)
 - **octo-mesh: value `services.identity.clientProvisioning.allowedRoleNames`** (list, default `[]`), rendered as
   `OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDROLENAMES__<index>` on the identity service only
