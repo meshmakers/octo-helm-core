@@ -256,7 +256,7 @@ spec:
           value: {{ $typeRolesMode | quote }}
         {{- end }}
         {{- /*
-          AB#11141: node read guard mode and caps of the adapters, projected by the operator into every workload's values
+          Node read guard mode and caps of the adapters, projected by the operator into every workload's values
           as runtimeReadGuard.mode / defaultTake / maxResultTake (lowest layer); the mode is also passed as the lower
           bound (--set runtimeReadGuard.minimumMode) to the adapter charts, so a per-adapter ValueOverride may raise it,
           never lower it. Unset, null or "" renders nothing. The mode must be Off, Warn or Enforce as a string; each cap a

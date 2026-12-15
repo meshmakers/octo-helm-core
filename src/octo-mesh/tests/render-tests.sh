@@ -9,7 +9,7 @@
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452), operator workload allow-list (AB#10274 C),
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
 # platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274),
-# default writer mode of the runtime engine (AB#10093), operator node read guard mode and caps (AB#11141).
+# default writer mode of the runtime engine, operator node read guard mode and caps.
 # Blueprint catalog variables on the communication controller (AB#6550).
 # Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
 # Bot fixup scripts switch (AB#10868).
@@ -1253,7 +1253,7 @@ renders_fail "operator: root typeRolesMode fails"                 "typeRolesMode
 renders_fail "operator: typeRolesMode nested below an operator child fails" "operator.clusterSecrets.typeRolesMode is not a known value" op --set operator.clusterSecrets.typeRolesMode=Enforce
 renders_fail "operator: typeRolesMode inside a list item fails"   "extraItems[0].typeRolesMode is not a known value" op -f /dev/stdin <<<'extraItems: [{typeRolesMode: Enforce}]'
 
-# 32c. AB#11141: operator.runtimeReadGuardMode / runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake ->
+# 32c. operator.runtimeReadGuardMode / runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake ->
 # OPERATOR__RUNTIMEREADGUARD* (projected into every workload as runtimeReadGuard.*, lower bound
 # runtimeReadGuard.minimumMode for the adapter charts). Empty by default: nothing rendered.
 ORG=OPERATOR__RUNTIMEREADGUARD
