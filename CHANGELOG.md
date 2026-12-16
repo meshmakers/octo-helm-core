@@ -11,7 +11,10 @@
   manifest changes. **Rollout precondition of the adapter with AB#11165:** each cluster sets the list (its MCP
   service, e.g. `https://mcp.<domain>`), or the System.Ai.Knowledge `McpToolCall@1` pipelines fail and
   `LlmQuery@1` / `AnthropicAiQuery@1` nodes with an MCP identity run without MCP tools. README table; render tests
-  section 32d. No cluster values change here.
+  section 32d. No cluster values change here. **Release order:** the mesh adapter chart and image with AB#11165
+  first, then this chart and the operator: the operator refuses every mesh adapter release that does not render
+  `OCTO_ADAPTER__MCPSERVERALLOWLIST` with the cluster's value, so a workload pinned to an older adapter chart is
+  refused on its next deploy until it moves to the new chart.
 
 ### Added (AB#11227)
 - **octo-mesh: values `dataPermissions.defaultReadMode` and `communicationReadAuthorization.mode`** (both `AuditOnly` by
