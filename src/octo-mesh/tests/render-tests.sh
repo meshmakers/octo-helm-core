@@ -1298,6 +1298,26 @@ renders_fail "operator: root runtimeReadGuard.mode (copied from octo-mesh) fails
 renders_fail "operator: misspelled runtimeReadguardMode fails"     "operator.runtimeReadguardMode is not a known value" op --set operator.runtimeReadguardMode=Enforce
 renders_fail "operator: readGuardMode without runtime fails"       "operator.readGuardMode is not a known value" op --set operator.readGuardMode=Enforce
 
+# 32d. operator.mcpServerAllowList -> OPERATOR__MCPSERVERALLOWLIST (passed by the operator to every mesh adapter as
+# --set mcpServerAllowList, also when empty). Empty by default: nothing rendered, the adapters send no MCP token.
+OMA=OPERATOR__MCPSERVERALLOWLIST
+OUT="$(op)"
+check "operator renders (MCP allow-list test is not vacuous)"     grep -q '^kind: Deployment' <<<"$OUT"
+check "operator MCP allow-list default: no env rendered"           bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OMA"
+OUT="$(op --set-string operator.mcpServerAllowList=)"
+check "operator MCP allow-list empty: no env rendered"             bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OMA"
+OUT="$(op --set operator.mcpServerAllowList=null)"
+check "operator MCP allow-list null: no env rendered"              bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$OMA"
+OUT="$(op --set-string operator.mcpServerAllowList=https://mcp.example.test)"
+check "operator MCP allow-list renders the value once"            test "$(grep -A1 "name: ${OMA}\$" <<<"$OUT" | grep -c 'value: "https://mcp.example.test"')" = 1
+OUT="$(op -f /dev/stdin <<<'operator: {mcpServerAllowList: "https://mcp.example.test, https://mcp.other.test"}')"
+check "operator MCP allow-list keeps a list as written"           test "$(grep -A1 "name: ${OMA}\$" <<<"$OUT" | grep -c 'value: "https://mcp.example.test, https://mcp.other.test"')" = 1
+renders_fail "operator MCP allow-list as a YAML list fails"        "operator.mcpServerAllowList must be a string of base URLs separated by comma, semicolon or space" op -f /dev/stdin <<<'operator: {mcpServerAllowList: [https://mcp.example.test]}'
+renders_fail "operator MCP allow-list boolean fails"               "operator.mcpServerAllowList must be a string of base URLs separated by comma, semicolon or space" op --set operator.mcpServerAllowList=true
+renders_fail "operator: root mcpServerAllowList (copied from the adapter chart) fails" "mcpServerAllowList is not a known value" op --set-string mcpServerAllowList=https://mcp.example.test
+renders_fail "operator: misspelled mcpServersAllowList fails"      "operator.mcpServersAllowList is not a known value" op --set-string operator.mcpServersAllowList=https://mcp.example.test
+renders_fail "operator: allow-list nested below an operator child fails" "operator.clusterSecrets.mcpServerAllowList is not a known value" op --set-string operator.clusterSecrets.mcpServerAllowList=https://mcp.example.test
+
 # 33. AB#10427 / AB#10089: services.identity.clientProvisioning.allowedClientIdPrefixes -> OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<i>, identity only, closed by default
 CP='OCTO_IDENTITY__CLIENTPROVISIONING__'
 OUT="$(render)"

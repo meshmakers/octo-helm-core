@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added (AB#11165, security)
+- **octo-mesh-communication-operator: value `operator.mcpServerAllowList`** (empty by default), rendered as
+  `OPERATOR__MCPSERVERALLOWLIST` only when set: an operator with AB#11165 passes it to every `octo-mesh-adapter`
+  workload as `--set mcpServerAllowList`, also when it is empty, so no ValueOverride or ValuesYaml of an adapter
+  entity can name an MCP server that receives the adapter's service-account or delegated tokens. Anything but a
+  string, and an `mcpServerAllowList` key anywhere else in the values, fail the render. Empty renders nothing, so no
+  manifest changes. **Rollout precondition of the adapter with AB#11165:** each cluster sets the list (its MCP
+  service, e.g. `https://mcp.<domain>`), or the System.Ai.Knowledge `McpToolCall@1` pipelines fail and
+  `LlmQuery@1` / `AnthropicAiQuery@1` nodes with an MCP identity run without MCP tools. README table; render tests
+  section 32d. No cluster values change here.
+
 ### Added (AB#11227)
 - **octo-mesh: values `dataPermissions.defaultReadMode` and `communicationReadAuthorization.mode`** (both `AuditOnly` by
   default), the two read modes of the read gate (AB#10501). `dataPermissions.defaultReadMode` (per-service override
