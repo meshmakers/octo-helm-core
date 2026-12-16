@@ -383,7 +383,7 @@ it is being narrowed (test-2: docker.io for the lkv weclapp adapter); NOTES.txt 
 AB#10274 piece C: walks the whole values tree (maps and lists) and fails on any allow-list-like key - "workload allow"
 anywhere in the name, or a name ending in "allowlist(s)" that contains no "/" (prefixed annotation and label keys such
 as nginx.ingress.kubernetes.io/allowlist-source-range stay legal) - whose path is not
-services.communication.workloadAllowList. Same rule as the octo-mesh chart's gate-key scan, so a misplaced
+services.communication.workloadAllowList (or operator.mcpServerAllowList, the MCP server list of the mesh adapters). Same rule as the octo-mesh chart's gate-key scan, so a misplaced
 (service.communication.workloadAllowList, operator.workloadAllowList) or mis-cased (Services...) section fails here
 too. Called with (dict "node" .Values "path" ""); renders nothing.
 */ -}}
@@ -394,8 +394,8 @@ too. Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $full := ternary $seg (printf "%s.%s" $path $seg) (eq $path "") }}
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
-{{- if and $allowKey (ne $full "services.communication.workloadAllowList") }}
-{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" $full) }}
+{{- if and $allowKey (not (has $full (list "services.communication.workloadAllowList" "operator.mcpServerAllowList"))) }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList, the MCP server allow-list only by operator.mcpServerAllowList" $full) }}
 {{- end }}
 {{- include "octoMeshCommunicationOperator.allow-list-key-scan" (dict "node" $v "path" $full) }}
 {{- end }}
@@ -465,6 +465,10 @@ the same for "readguard" outside the three operator.runtimeReadGuard* values. Ca
 {{- /* The same for the node read guard (e.g. runtimeReadGuard.mode copied from the octo-mesh chart) */ -}}
 {{- if and (regexMatch "readguard" $norm) (not (has $full (list "operator.runtimeReadGuardMode" "operator.runtimeReadGuardDefaultTake" "operator.runtimeReadGuardMaxResultTake"))) }}
 {{- fail (printf "%s is not a known value: the node read guard of the adapters is set only by operator.runtimeReadGuardMode, operator.runtimeReadGuardDefaultTake and operator.runtimeReadGuardMaxResultTake" $full) }}
+{{- end }}
+{{- /* The same for the MCP server allow-list (e.g. mcpServerAllowList copied from the adapter chart) */ -}}
+{{- if and (regexMatch "mcpservers?allow" $norm) (ne $full "operator.mcpServerAllowList") }}
+{{- fail (printf "%s is not a known value: the MCP server allow-list of the mesh adapters is set only by operator.mcpServerAllowList" $full) }}
 {{- end }}
 {{- include "octo-mesh-operator.default-write-key-scan" (dict "node" $v "path" $full) }}
 {{- end }}

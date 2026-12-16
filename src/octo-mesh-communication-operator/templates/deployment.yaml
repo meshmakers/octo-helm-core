@@ -281,6 +281,19 @@ spec:
         {{- end }}
         {{- end }}
         {{- /*
+          The MCP servers the mesh adapters may send a service-account or delegated token to; the operator passes it
+          to every mesh adapter with --set mcpServerAllowList, also when empty. Unset, null or "" renders nothing;
+          anything but a string fails the render.
+        */}}
+        {{- $mcpServerAllowList := .Values.operator.mcpServerAllowList }}
+        {{- if not (or (kindIs "invalid" $mcpServerAllowList) (kindIs "string" $mcpServerAllowList)) }}
+        {{- fail (printf "operator.mcpServerAllowList must be a string of base URLs separated by comma, semicolon or space, got '%v'" $mcpServerAllowList) }}
+        {{- end }}
+        {{- if and (kindIs "string" $mcpServerAllowList) (ne (trim $mcpServerAllowList) "") }}
+        - name: OPERATOR__MCPSERVERALLOWLIST
+          value: {{ $mcpServerAllowList | quote }}
+        {{- end }}
+        {{- /*
           AB#9563: the asset repository the adapters reach, projected by the operator into every workload's values as
           assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
           DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).
