@@ -395,7 +395,7 @@ too. Called with (dict "node" .Values "path" ""); renders nothing.
 {{- $norm := regexReplaceAll "[^a-z0-9]" (lower $k) "" }}
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
 {{- if and $allowKey (not (has $full (list "services.communication.workloadAllowList" "operator.mcpServerAllowList"))) }}
-{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList" $full) }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList, the MCP server allow-list only by operator.mcpServerAllowList" $full) }}
 {{- end }}
 {{- include "octoMeshCommunicationOperator.allow-list-key-scan" (dict "node" $v "path" $full) }}
 {{- end }}
