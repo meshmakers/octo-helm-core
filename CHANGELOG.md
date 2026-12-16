@@ -14,7 +14,9 @@
   section 32d. No cluster values change here. **Release order:** the mesh adapter chart and image with AB#11165
   first, then this chart and the operator: the operator refuses every mesh adapter release that does not render
   `OCTO_ADAPTER__MCPSERVERALLOWLIST` with the cluster's value, so a workload pinned to an older adapter chart is
-  refused on its next deploy until it moves to the new chart.
+  refused on its next deploy until it moves to the new chart. An unpinned mesh adapter whose installed chart does
+  not render the list is moved to the newest chart by the operator's first reconciliation (an exception to
+  AB#4955, which keeps the installed chart version on a reconciliation).
 
 ### Added (AB#11227)
 - **octo-mesh: values `dataPermissions.defaultReadMode` and `communicationReadAuthorization.mode`** (both `AuditOnly` by

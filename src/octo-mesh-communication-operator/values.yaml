@@ -226,7 +226,8 @@ operator:
   # operator passes it to every octo-mesh-adapter workload as `--set mcpServerAllowList`, also when it is empty, so no
   # ValueOverride or ValuesYaml of a workload can set the list. Empty (default): the adapters send no such token to any
   # MCP server - the shipped System.Ai.Knowledge McpToolCall@1 pipelines fail, LlmQuery@1 / AnthropicAiQuery@1 nodes with
-  # an MCP identity run without MCP tools. Set it per cluster in the cluster values, never as a chart default. Anything
+  # an MCP identity run without MCP tools. Set it per cluster in the values of the operator release (not in the values
+  # file the octo-mesh release shares, which refuses the key), never as a chart default. Anything
   # but a string fails the render; the adapter checks each entry (https only, plain http only on loopback).
   mcpServerAllowList: ""
 
