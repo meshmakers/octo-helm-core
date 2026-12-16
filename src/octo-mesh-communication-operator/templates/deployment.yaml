@@ -256,6 +256,31 @@ spec:
           value: {{ $typeRolesMode | quote }}
         {{- end }}
         {{- /*
+          Node read guard mode and caps of the adapters, projected by the operator into every workload's values
+          as runtimeReadGuard.mode / defaultTake / maxResultTake (lowest layer); the mode is also passed as the lower
+          bound (--set runtimeReadGuard.minimumMode) to the adapter charts, so a per-adapter ValueOverride may raise it,
+          never lower it. Unset, null or "" renders nothing. The mode must be Off, Warn or Enforce as a string; each cap a
+          whole number from 1 to 2147483647 - anything else fails the render.
+        */}}
+        {{- $readGuardMode := .Values.operator.runtimeReadGuardMode }}
+        {{- if kindIs "bool" $readGuardMode }}
+        {{- fail (printf "operator.runtimeReadGuardMode must be Off, Warn or Enforce as a string, got the YAML boolean '%v' (write \"Off\" in quotes)" $readGuardMode) }}
+        {{- end }}
+        {{- if not (or (kindIs "invalid" $readGuardMode) (and (kindIs "string" $readGuardMode) (eq $readGuardMode ""))) }}
+        {{- if not (and (kindIs "string" $readGuardMode) (has $readGuardMode (list "Off" "Warn" "Enforce"))) }}
+        {{- fail (printf "operator.runtimeReadGuardMode must be Off, Warn or Enforce, got '%v'" $readGuardMode) }}
+        {{- end }}
+        - name: OPERATOR__RUNTIMEREADGUARDMODE
+          value: {{ $readGuardMode | quote }}
+        {{- end }}
+        {{- range $key, $env := dict "runtimeReadGuardDefaultTake" "OPERATOR__RUNTIMEREADGUARDDEFAULTTAKE" "runtimeReadGuardMaxResultTake" "OPERATOR__RUNTIMEREADGUARDMAXRESULTTAKE" }}
+        {{- $take := get $.Values.operator $key }}
+        {{- if not (or (kindIs "invalid" $take) (and (kindIs "string" $take) (eq $take ""))) }}
+        - name: {{ $env }}
+          value: {{ include "octo-mesh-operator.read-guard-take" (list $key $take) | quote }}
+        {{- end }}
+        {{- end }}
+        {{- /*
           AB#9563: the asset repository the adapters reach, projected by the operator into every workload's values as
           assetRepositoryServiceUri (lowest layer; a per-adapter ValueOverride wins). With it the mesh adapter's
           DeployPipeline@1 deploys through the CK method Pipeline.Deploy-1; empty renders nothing (REST call stays).

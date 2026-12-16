@@ -9,7 +9,7 @@
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452), operator workload allow-list (AB#10274 C),
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
 # platform-services URL for workloads and the demo app's DEFAULT_TENANT (AB#10273), workload allow-list (AB#10274),
-# default writer mode of the runtime engine (AB#10093).
+# default writer mode of the runtime engine, operator node read guard mode and caps.
 # Blueprint catalog variables on the communication controller (AB#6550).
 # Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
 # Bot fixup scripts switch (AB#10868).
@@ -1252,6 +1252,51 @@ renders_fail "operator: root dataPermissions.typeRolesMode (copied from octo-mes
 renders_fail "operator: root typeRolesMode fails"                 "typeRolesMode is not a known value" op --set typeRolesMode=Enforce
 renders_fail "operator: typeRolesMode nested below an operator child fails" "operator.clusterSecrets.typeRolesMode is not a known value" op --set operator.clusterSecrets.typeRolesMode=Enforce
 renders_fail "operator: typeRolesMode inside a list item fails"   "extraItems[0].typeRolesMode is not a known value" op -f /dev/stdin <<<'extraItems: [{typeRolesMode: Enforce}]'
+
+# 32c. operator.runtimeReadGuardMode / runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake ->
+# OPERATOR__RUNTIMEREADGUARD* (projected into every workload as runtimeReadGuard.*, lower bound
+# runtimeReadGuard.minimumMode for the adapter charts). Empty by default: nothing rendered.
+ORG=OPERATOR__RUNTIMEREADGUARD
+OUT="$(op)"
+check "operator renders (read guard test is not vacuous)"          grep -q '^kind: Deployment' <<<"$OUT"
+check "operator read guard default: no env rendered"               bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$ORG"
+OUT="$(op --set-string operator.runtimeReadGuardMode= --set-string operator.runtimeReadGuardDefaultTake= --set-string operator.runtimeReadGuardMaxResultTake=)"
+check "operator read guard empty: no env rendered"                 bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$ORG"
+OUT="$(op --set operator.runtimeReadGuardMode=null --set operator.runtimeReadGuardDefaultTake=null --set operator.runtimeReadGuardMaxResultTake=null)"
+check "operator read guard null: no env rendered"                  bash -c '! grep -q "$1" <<<"$0"' "$OUT" "$ORG"
+for m in Off Warn Enforce; do
+  OUT="$(op --set operator.runtimeReadGuardMode=$m)"
+  check "operator runtimeReadGuardMode $m renders $m once"         test "$(grep -A1 "name: ${ORG}MODE\$" <<<"$OUT" | grep -c "value: \"$m\"")" = 1
+  check "operator runtimeReadGuardMode $m renders no cap"          bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${ORG}DEFAULTTAKE"
+done
+OUT="$(op -f /dev/stdin <<<'operator: {runtimeReadGuardMode: "Off"}')"
+check "operator runtimeReadGuardMode quoted Off renders Off"       test "$(grep -A1 "name: ${ORG}MODE\$" <<<"$OUT" | grep -c 'value: "Off"')" = 1
+renders_fail "operator runtimeReadGuardMode unquoted Off fails with the hint" "got the YAML boolean 'false' (write \"Off\" in quotes)" op -f /dev/stdin <<<'operator: {runtimeReadGuardMode: Off}'
+renders_fail "operator runtimeReadGuardMode boolean fails"         "operator.runtimeReadGuardMode must be Off, Warn or Enforce as a string, got the YAML boolean 'true'" op --set operator.runtimeReadGuardMode=true
+renders_fail "operator runtimeReadGuardMode lower case fails"      "operator.runtimeReadGuardMode must be Off, Warn or Enforce, got 'enforce'" op --set operator.runtimeReadGuardMode=enforce
+renders_fail "operator runtimeReadGuardMode AuditOnly fails"       "operator.runtimeReadGuardMode must be Off, Warn or Enforce, got 'AuditOnly'" op --set operator.runtimeReadGuardMode=AuditOnly
+renders_fail "operator runtimeReadGuardMode blank fails"           "operator.runtimeReadGuardMode must be Off, Warn or Enforce, got ' '" op --set-string 'operator.runtimeReadGuardMode= '
+renders_fail "operator runtimeReadGuardMode number fails"          "operator.runtimeReadGuardMode must be Off, Warn or Enforce, got '2'" op --set operator.runtimeReadGuardMode=2
+OUT="$(op --set operator.runtimeReadGuardMode=Enforce --set operator.runtimeReadGuardDefaultTake=1000 --set operator.runtimeReadGuardMaxResultTake=5000)"
+check "decided cluster values render mode Enforce"                 test "$(grep -A1 "name: ${ORG}MODE\$" <<<"$OUT" | grep -c 'value: "Enforce"')" = 1
+check "decided cluster values render defaultTake 1000"             test "$(grep -A1 "name: ${ORG}DEFAULTTAKE\$" <<<"$OUT" | grep -c 'value: "1000"')" = 1
+check "decided cluster values render maxResultTake 5000"           test "$(grep -A1 "name: ${ORG}MAXRESULTTAKE\$" <<<"$OUT" | grep -c 'value: "5000"')" = 1
+OUT="$(op -f /dev/stdin <<<'operator: {runtimeReadGuardDefaultTake: 1000, runtimeReadGuardMaxResultTake: 2147483647}')"
+check "caps from a values file render as whole numbers"            test "$(grep -A1 "name: ${ORG}DEFAULTTAKE\$" <<<"$OUT" | grep -c 'value: "1000"') $(grep -A1 "name: ${ORG}MAXRESULTTAKE\$" <<<"$OUT" | grep -c 'value: "2147483647"')" = "1 1"
+check "caps without a mode render no mode"                         bash -c '! grep -q "$1" <<<"$0"' "$OUT" "${ORG}MODE"
+OUT="$(op --set-string operator.runtimeReadGuardMaxResultTake=5000)"
+check "cap as a digit string renders"                              test "$(grep -A1 "name: ${ORG}MAXRESULTTAKE\$" <<<"$OUT" | grep -c 'value: "5000"')" = 1
+for k in runtimeReadGuardDefaultTake runtimeReadGuardMaxResultTake; do
+  renders_fail "operator $k 0 fails"                               "operator.$k must be a whole number from 1 to 2147483647, got '0'" op --set operator.$k=0
+  renders_fail "operator $k -5 fails"                              "operator.$k must be a whole number from 1 to 2147483647, got '-5'" op --set operator.$k=-5
+  renders_fail "operator $k above Int32 fails"                     "operator.$k must be a whole number from 1 to 2147483647" op --set operator.$k=2147483648
+  renders_fail "operator $k fraction fails"                        "operator.$k must be a whole number from 1 to 2147483647" op -f /dev/stdin <<<"operator: {$k: 10.5}"
+  renders_fail "operator $k text fails"                            "operator.$k must be a whole number from 1 to 2147483647, got 'abc'" op --set operator.$k=abc
+  renders_fail "operator $k boolean fails"                         "operator.$k must be a whole number from 1 to 2147483647, got 'true'" op --set operator.$k=true
+done
+renders_fail "operator: root runtimeReadGuard.mode (copied from octo-mesh) fails" "runtimeReadGuard is not a known value" op --set runtimeReadGuard.mode=Enforce
+renders_fail "operator: misspelled runtimeReadguardMode fails"     "operator.runtimeReadguardMode is not a known value" op --set operator.runtimeReadguardMode=Enforce
+renders_fail "operator: readGuardMode without runtime fails"       "operator.readGuardMode is not a known value" op --set operator.readGuardMode=Enforce
 
 # 33. AB#10427 / AB#10089: services.identity.clientProvisioning.allowedClientIdPrefixes -> OCTO_IDENTITY__CLIENTPROVISIONING__ALLOWEDCLIENTIDPREFIXES__<i>, identity only, closed by default
 CP='OCTO_IDENTITY__CLIENTPROVISIONING__'
