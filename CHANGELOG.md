@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed (AB#11233)
+- **octo-mesh-communication-operator: the operator runs under a ServiceAccount of its own.** The chart renders the account
+  (named like the operator, `fullnameOverride`), the operator pod uses it, and the `ClusterRoleBinding` or, with
+  `rbac.scope: namespace`, the `RoleBinding` names only it. Until now the rights were bound to `default`, the account every
+  workload pod of the namespace runs as unless its chart renders one. No new value, so an upgrade with `--reuse-values`
+  works; the binding keeps its name and its subject is replaced in place. `fullnameOverride: default` fails the render.
+  **Breaking:** whatever else used the rights of `default` in the operator's namespace loses them, and a role binding
+  created by hand for the operator must name the new account. Image pull secrets attached to `default` no longer reach the
+  operator pod (use `imagePullSecrets`). Roll out together with the operator version that refuses workloads naming a
+  ServiceAccount from outside their own release. README section "ServiceAccount of the operator"; render tests section 37.
+
 ### Added (AB#11141)
 - **octo-mesh-communication-operator: values `operator.runtimeReadGuardMode`, `operator.runtimeReadGuardDefaultTake` and
   `operator.runtimeReadGuardMaxResultTake`** (all empty by default), rendered as `OPERATOR__RUNTIMEREADGUARDMODE`,

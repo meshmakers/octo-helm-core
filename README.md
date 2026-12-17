@@ -578,6 +578,21 @@ The operator requires the CRDs to be installed, but they are installed by defaul
 helm install --namespace octo-operator-system --values ./examples/operator-sample.yaml --set image.tag=0.0.2408.23001-main  --set-file serviceHooks.caKey=examples/ca-key.pem --set-file serviceHooks.caCrt=examples/ca.pem --set-file serviceHooks.svcKey=examples/svc-key.pem --set-file serviceHooks.svcCrt=examples/svc.pem octo-mesh-op1 ./octo-mesh-communication-operator/
 ```
 
+### ServiceAccount of the operator
+
+The chart renders a ServiceAccount for the operator, named like the operator (`fullnameOverride`, default `communication-operator`), in the release namespace. The operator pod runs as that account, and the `ClusterRoleBinding` (or the `RoleBinding` with `rbac.scope: namespace`) names only it. The account `default` gets no rights: workloads share the namespace and run as `default` unless their chart renders an account. No value selects the account, and `fullnameOverride: default` fails the render.
+
+**Upgrade from a chart that bound `default`.** Nothing to set; `--reuse-values` works too, because there is no new value. The binding keeps its name and role, and helm replaces its subject in place, so `default` loses the rights with the upgrade. The operator pod that still runs as `default` loses them at that moment, and the new pod has them from its start, so the operator is without rights for the length of its own restart. A workload deploy that runs in this window can fail; upgrade while none is running, and use `--wait` so that a new pod that does not start is noticed. A `helm rollback` to the earlier revision binds `default` again.
+
+Check before the upgrade:
+
+- Role bindings you created yourself for the operator, for example for a distinct platform namespace with `rbac.scope: namespace`: their subject must be the operator's account, not `default`.
+- Image pull secrets attached to the `default` account: the operator pod no longer uses them. Set `imagePullSecrets` in the values.
+- A ServiceAccount with the operator's name that does not belong to the release: helm refuses the upgrade.
+- Pods other than the operator that used the rights of `default`: they lose them.
+
+An operator version with the matching check also refuses workloads that name a ServiceAccount from outside their own release. Roll out both together: the chart alone takes the rights from `default` but does not stop a workload from naming the operator's account, and the operator version alone leaves the rights on `default`.
+
 ### Operator authentication against the controller (AB#5062)
 
 The operator logs in with client credentials before it connects to `/operatorHub`. Optional: without these values nothing is rendered and the operator connects anonymously, which only works while the controller runs `operatorMode: LogOnly`.
@@ -646,7 +661,7 @@ helm install --namespace octo-mesh-prod-1 --create-namespace \
   octo-mesh-op-prod-1 ./octo-mesh-communication-operator/
 ```
 
-The two operators stay completely isolated — their RBAC reaches only their own namespace, and the watcher only sees `DeploymentSite` CRs in that namespace.
+The two operators stay completely isolated — their RBAC reaches only their own namespace and names only their own ServiceAccount, and the watcher only sees `DeploymentSite` CRs in that namespace.
 
 ### Install Schema Provider
 
