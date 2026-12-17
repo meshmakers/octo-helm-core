@@ -36,7 +36,9 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "octoMeshCommunicationOperator.serviceAccountName" . }}
+      serviceAccountName: {{ include "octoMeshCommunicationOperator.serviceAccountName" . | quote }}
+      # The deprecated twin: the API server fills it in, and helm removes on a rollback only what it rendered.
+      serviceAccount: {{ include "octoMeshCommunicationOperator.serviceAccountName" . | quote }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

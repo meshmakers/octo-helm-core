@@ -52,7 +52,7 @@ The ServiceAccount of the operator. No value selects it: pods of workloads can s
 */}}
 {{- define "octoMeshCommunicationOperator.serviceAccountName" -}}
 {{- $accountName := include "octoMeshCommunicationOperator.fullname" . }}
-{{- if eq $accountName "default" }}
+{{- if eq (trim $accountName) "default" }}
 {{- fail "fullnameOverride must not be 'default': the operator's ServiceAccount has its name, and every pod without an account of its own would get the operator's rights" }}
 {{- end }}
 {{- $accountName }}
