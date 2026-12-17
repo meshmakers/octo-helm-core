@@ -69,6 +69,8 @@ adapterImagePullSecretName: ""
 # namespace and they don't compete for the same DeploymentSite CRs. Pair
 # namespace scope with `operator.watchNamespace` so the CR watcher matches the
 # RBAC reach.
+# In both scopes the permissions are bound to the operator's own ServiceAccount
+# (named like the operator, `fullnameOverride`), never to `default`.
 rbac:
   # "cluster" → ClusterRole + ClusterRoleBinding (default; backward compatible)
   # "namespace" → Role + RoleBinding scoped to .Release.Namespace

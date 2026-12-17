@@ -47,14 +47,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Create the name of the service account to use
+The ServiceAccount of the operator. No value selects it: pods of workloads can share the namespace and run as
+`default`, so the operator's rights are never bound to that account.
 */}}
 {{- define "octoMeshCommunicationOperator.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "octoMeshCommunicationOperator.fullname" .) .Values.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.serviceAccount.name }}
+{{- $accountName := include "octoMeshCommunicationOperator.fullname" . }}
+{{- if eq $accountName "default" }}
+{{- fail "fullnameOverride must not be 'default': the operator's ServiceAccount has its name, and every pod without an account of its own would get the operator's rights" }}
 {{- end }}
+{{- $accountName }}
 {{- end }}
 
 {{/*
