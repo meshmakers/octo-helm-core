@@ -1499,6 +1499,16 @@ account_names() { documents_of_kind ServiceAccount | grep -E '^  (name|namespace
 pod_account() { documents_of_kind Deployment | grep -E '^      serviceAccount(Name)?:' | tr '\n' ' ' | tr -s ' '; }
 pod_names_twice() { printf ' serviceAccountName: "%s" serviceAccount: "%s" ' "$1" "$1"; }
 granted_api_groups() { documents_of_kind "$1" | sed -n '/apiGroups:/,/resources:/p'; }
+# The verbs of every rule that reaches the given resource, also through a wildcard resource; one line per rule.
+verbs_on() {
+  documents_of_kind "$1" | tr -d "\"'" | awk -v resource="$2" '
+    function finish_rule() { if (reached) print verbs; reached = 0; verbs = ""; list = "" }
+    /^- / { finish_rule(); sub(/^- /, "  ") }
+    /^  [a-zA-Z]+:/ { list = $1; next }
+    /^  - / { if (list == "resources:" && ($2 == resource || $2 == "*")) reached = 1
+              if (list == "verbs:") verbs = verbs (verbs == "" ? "" : " ") $2 }
+    END { finish_rule() }'
+}
 for rbac_scope in cluster namespace; do
   if [ "$rbac_scope" = cluster ]; then role_kind=ClusterRole; foreign_role_kind=Role
   else role_kind=Role; foreign_role_kind=ClusterRole; fi
@@ -1510,6 +1520,10 @@ for rbac_scope in cluster namespace; do
     test "$(grep -c "^kind: ${role_kind}Binding$" <<<"$OUT") $(grep -c "^kind: ${foreign_role_kind}Binding$" <<<"$OUT" || true)" = "1 0"
   check "operator account ($rbac_scope): the role grants nothing on roles and bindings" \
     bash -c '[ -n "$0" ] && ! grep -qE "rbac\.|[*]" <<<"$0"' "$(granted_api_groups $role_kind)"
+  check "operator account ($rbac_scope): exactly the verbs a deploy needs on ServiceAccounts, no impersonation" \
+    test "$(verbs_on $role_kind serviceaccounts)" = "get list watch create update patch delete"
+  check "operator account ($rbac_scope): the role names no users or groups" \
+    test "$(verbs_on $role_kind secrets)|$(verbs_on $role_kind users)|$(verbs_on $role_kind groups)" = "*||"
 done
 OUT="$(op --namespace octo --set fullnameOverride=edge-operator)"
 check "operator account: fullnameOverride names account, pod and binding alike" \
