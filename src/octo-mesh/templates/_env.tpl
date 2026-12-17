@@ -227,6 +227,8 @@ point at different blueprint catalogs. No secret: a catalog API token is not par
 {{- include "octo-mesh.default-write-mode-env" . }}
 {{- include "octo-mesh.type-roles-mode-env" . }}
 {{- include "octo-mesh.communication-write-authorization-env" . }}
+{{- include "octo-mesh.default-read-mode-env" . }}
+{{- include "octo-mesh.communication-read-authorization-env" . }}
 {{- if eq .name "identity" -}}
 {{- $name := "OCTO_IDENTITY" }}
 {{ include "octo-mesh.system-env" . }}
@@ -827,6 +829,12 @@ communication write authorization only at communicationWriteAuthorization(.mode)
 {{- $legal = append $legal (printf "services.%s.typeRolesMode" .) }}
 {{- end }}
 {{- $legal = concat $legal (list "dataPermissions.typeRolesMode" "communicationWriteAuthorization" "communicationWriteAuthorization.mode") }}
+{{- /* AB#11227: the default reader mode is legal at dataPermissions.defaultReadMode and services.<engine host>.defaultReadMode,
+the communication read authorization only at communicationReadAuthorization(.mode) */ -}}
+{{- range (include "octo-mesh.default-write-services" $ | fromJsonArray) }}
+{{- $legal = append $legal (printf "services.%s.defaultReadMode" .) }}
+{{- end }}
+{{- $legal = concat $legal (list "dataPermissions.defaultReadMode" "communicationReadAuthorization" "communicationReadAuthorization.mode") }}
 {{- $path := .path }}
 {{- if kindIs "map" .node }}
 {{- range $k, $v := .node }}
@@ -838,13 +846,17 @@ communication write authorization only at communicationWriteAuthorization(.mode)
 {{- /* allow-list-like: "workload allow" anywhere, or a name ending in "allowlist(s)" that is no prefixed annotation or
 label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlist-source-range) */ -}}
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
-{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|defaultwrit|typeroles?|writeauth" $norm)) (not (has $full $legal)) }}
+{{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|defaultwrit|typeroles?|writeauth|defaultread|readauth" $norm)) (not (has $full $legal)) }}
 {{- if $allowKey }}
 {{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
 {{- else if regexMatch "typeroles?" $norm }}
 {{- fail (printf "%s is not a known value: the mode of the per-type writer sets is set only by dataPermissions.typeRolesMode and services.<%s>.typeRolesMode (Off, AuditOnly or Enforce)" $full (include "octo-mesh.default-write-services" $ | fromJsonArray | join "|")) }}
+{{- else if regexMatch "readauth" $norm }}
+{{- fail (printf "%s is not a known value: the communication read authorization is set only by communicationReadAuthorization.mode (Off, AuditOnly or Enforce)" $full) }}
+{{- else if regexMatch "defaultread" $norm }}
+{{- fail (printf "%s is not a known value: the default reader mode is set only by dataPermissions.defaultReadMode and services.<%s>.defaultReadMode (Off, AuditOnly or Enforce)" $full (include "octo-mesh.default-write-services" $ | fromJsonArray | join "|")) }}
 {{- else if regexMatch "writeauth" $norm }}
 {{- fail (printf "%s is not a known value: the communication write authorization is set only by communicationWriteAuthorization.mode (LogOnly or Enforce)" $full) }}
 {{- else if regexMatch "defaultwrit" $norm }}
@@ -1343,11 +1355,11 @@ Misplaced or misspelled keys are caught by "octo-mesh.gate-key-scan".
 {{- $dp = dict }}
 {{- end }}
 {{- if not (kindIs "map" $dp) }}
-{{- fail (printf "dataPermissions must be a map with the key defaultWriteMode or typeRolesMode, got '%v'" $dp) }}
+{{- fail (printf "dataPermissions must be a map with the key defaultWriteMode, typeRolesMode or defaultReadMode, got '%v'" $dp) }}
 {{- end }}
 {{- range $k, $_ := $dp }}
-{{- if not (has $k (list "defaultWriteMode" "typeRolesMode")) }}
-{{- fail (printf "dataPermissions.%s is not a known value: the default writer mode is set only by dataPermissions.defaultWriteMode, the mode of the per-type writer sets only by dataPermissions.typeRolesMode (Off, AuditOnly or Enforce)" $k) }}
+{{- if not (has $k (list "defaultWriteMode" "typeRolesMode" "defaultReadMode")) }}
+{{- fail (printf "dataPermissions.%s is not a known value: the default writer mode is set only by dataPermissions.defaultWriteMode, the mode of the per-type writer sets only by dataPermissions.typeRolesMode, the default reader mode only by dataPermissions.defaultReadMode (Off, AuditOnly or Enforce)" $k) }}
 {{- end }}
 {{- end }}
 {{- include "octo-mesh.default-write-mode-bool-check" (dict "key" "dataPermissions.defaultWriteMode" "mode" (dig "defaultWriteMode" nil $dp)) }}
@@ -1496,6 +1508,88 @@ nothing, so both keep LogOnly and an upgraded chart changes no deployment. Valid
 {{- if not (include "octo-mesh.unset-mode" $mode) }}
 {{- include "octo-mesh.tenant-authorization-mode-env" (dict "key" "communicationWriteAuthorization.mode" "mode" $mode "env" "OCTO_COMMUNICATIONWRITEAUTHORIZATION__MODE" "allowed" (list "LogOnly" "Enforce")) }}
 {{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.default-read-mode-validate" -}}
+{{- /*
+AB#11227: validates dataPermissions.defaultReadMode and every services.<name>.defaultReadMode once per render, independent
+of deploy, so a typo on a service that is not deployed (yet) or an override on a service without the engine fails the
+render instead of being ignored. The shape of dataPermissions (a map, known keys only) is checked by
+"octo-mesh.default-write-mode-validate"; misplaced or misspelled keys by "octo-mesh.gate-key-scan". Called from
+deployment.yaml with the chart root; renders nothing.
+*/ -}}
+{{- $services := include "octo-mesh.default-write-services" . | fromJsonArray }}
+{{- $allowed := list "Off" "AuditOnly" "Enforce" }}
+{{- $global := dig "defaultReadMode" nil (.Values.dataPermissions | default dict) }}
+{{- include "octo-mesh.default-write-mode-bool-check" (dict "key" "dataPermissions.defaultReadMode" "mode" $global) }}
+{{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" "dataPermissions.defaultReadMode" "mode" $global "env" "-" "allowed" $allowed "default" "AuditOnly") }}
+{{- range $name, $svc := .Values.services }}
+{{- $override := dig "defaultReadMode" nil ($svc | default dict) }}
+{{- if not (include "octo-mesh.unset-mode" $override) }}
+{{- $key := printf "services.%s.defaultReadMode" $name }}
+{{- if not (has $name $services) }}
+{{- fail (printf "%s is not supported: %s runs no read the default reader rule judges (supported: %s)" $key $name (join ", " $services)) }}
+{{- end }}
+{{- include "octo-mesh.default-write-mode-bool-check" (dict "key" $key "mode" $override) }}
+{{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" $key "mode" $override "env" "-" "allowed" $allowed "default" "AuditOnly") }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.default-read-mode-env" -}}
+{{- /*
+AB#10501 / AB#11227: mode of the engine's default reader rule (octo-construction-kit-engine, DataPermissions:DefaultReaders:Mode):
+a caller without a role of the type's reader set reads no entity of a type no enforced data policy governs. Global value
+dataPermissions.defaultReadMode, per-service override services.<name>.defaultReadMode (unset or "" takes the global
+value). Rendered explicitly (chart default AuditOnly, same as the engine default) as
+OCTO_DATAPERMISSIONS__DEFAULTREADERS__MODE on every service that hosts the engine ("octo-mesh.default-write-services"),
+nothing on the others. All values are validated by "octo-mesh.default-read-mode-validate".
+*/ -}}
+{{- if has .name (include "octo-mesh.default-write-services" .global | fromJsonArray) }}
+{{- $override := dig "defaultReadMode" nil (.svc | default dict) }}
+{{- $allowed := list "Off" "AuditOnly" "Enforce" }}
+{{- if include "octo-mesh.unset-mode" $override }}
+{{- include "octo-mesh.tenant-authorization-mode-env" (dict "key" "dataPermissions.defaultReadMode" "mode" (dig "defaultReadMode" nil (.global.Values.dataPermissions | default dict)) "env" "OCTO_DATAPERMISSIONS__DEFAULTREADERS__MODE" "allowed" $allowed "default" "AuditOnly") }}
+{{- else }}
+{{- include "octo-mesh.tenant-authorization-mode-env" (dict "key" (printf "services.%s.defaultReadMode" .name) "mode" $override "env" "OCTO_DATAPERMISSIONS__DEFAULTREADERS__MODE" "allowed" $allowed "default" "AuditOnly") }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "octo-mesh.communication-read-authorization-validate" -}}
+{{- /*
+AB#11227: validates communicationReadAuthorization once per render, independent of deploy: a map with the one key mode,
+Off, AuditOnly or Enforce as a string; unset, null or "" means AuditOnly. Misplaced or misspelled keys elsewhere in the
+values are caught by "octo-mesh.gate-key-scan". Called from deployment.yaml with the chart root; renders nothing.
+*/ -}}
+{{- $cra := .Values.communicationReadAuthorization }}
+{{- if or (kindIs "invalid" $cra) (and (kindIs "string" $cra) (eq $cra "")) }}
+{{- $cra = dict }}
+{{- end }}
+{{- if not (kindIs "map" $cra) }}
+{{- fail (printf "communicationReadAuthorization must be a map with the key mode, got '%v'" $cra) }}
+{{- end }}
+{{- range $k, $_ := $cra }}
+{{- if ne $k "mode" }}
+{{- fail (printf "communicationReadAuthorization.%s is not a known value: the communication read authorization is set only by communicationReadAuthorization.mode (Off, AuditOnly or Enforce)" $k) }}
+{{- end }}
+{{- end }}
+{{- $mode := get $cra "mode" }}
+{{- include "octo-mesh.default-write-mode-bool-check" (dict "key" "communicationReadAuthorization.mode" "mode" $mode) }}
+{{- $_ := include "octo-mesh.tenant-authorization-mode-env" (dict "key" "communicationReadAuthorization.mode" "mode" $mode "env" "-" "allowed" (list "Off" "AuditOnly" "Enforce") "default" "AuditOnly") }}
+{{- end }}
+
+{{- define "octo-mesh.communication-read-authorization-env" -}}
+{{- /*
+AB#11222 / AB#11227: mode of the communication controller's read authorization (CommunicationReadAuthorization:Mode,
+Off | AuditOnly | Enforce, bound as an enum; the service default is AuditOnly). Rendered explicitly (chart default
+AuditOnly) as OCTO_COMMUNICATIONREADAUTHORIZATION__MODE on communication only. Validated by
+"octo-mesh.communication-read-authorization-validate".
+*/ -}}
+{{- if eq .name "communication" }}
+{{- $mode := dig "mode" nil (.global.Values.communicationReadAuthorization | default dict) }}
+{{- include "octo-mesh.tenant-authorization-mode-env" (dict "key" "communicationReadAuthorization.mode" "mode" $mode "env" "OCTO_COMMUNICATIONREADAUTHORIZATION__MODE" "allowed" (list "Off" "AuditOnly" "Enforce") "default" "AuditOnly") }}
 {{- end }}
 {{- end }}
 

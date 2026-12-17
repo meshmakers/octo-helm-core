@@ -121,9 +121,28 @@ tenantAuthorization:
 # the communication operator chart (operator.typeRolesMode, the lever for the mesh adapters) and in the octo-helm-pro
 # charts octo-mesh-mcp, octo-mesh-ai and octo-mesh-reporting (dataPermissions.typeRolesMode). Arm a cluster only by
 # AB#9354 (test-2 first, each cluster with Gerald's go) after a clean audit log; roll back by setting AuditOnly.
+#
+# AB#10501 / AB#11227: defaultReadMode is the mode of the engine's default reader rule (octo-construction-kit-engine
+# docs/data-permissions.md, DataPermissions:DefaultReaders:Mode). A caller (user or client) reads entities of a type
+# that no enforced data policy governs only with a role of the type's reader set (TenantManagement, Development,
+# DataModelManagement, CommunicationManagement, TenantReader; DashboardManagement or DashboardViewer for System.UI,
+# BotManagement for System.Bot, ReportingManagement or ReportingViewer for System.Reporting; System.Identity only
+# UserManagement or TenantManagement) or a role an AuditOnly data policy grants Read on the type. Breaking in Enforce:
+# a role-less caller and a caller with only an unrelated role read no row of such a type (0 rows, no error) and its
+# subscriptions are refused.
+#   AuditOnly - default: every row is returned; every read Enforce would cut is logged (DataPermissions.DefaultReadViolation).
+#   Enforce   - such reads return no row; subscriptions and stream-data reads of such a type are refused (FORBIDDEN).
+#   Off       - no check and no log; emergency exit only (hides the inventory).
+# Rendered as OCTO_DATAPERMISSIONS__DEFAULTREADERS__MODE on the same engine hosts as defaultWriteMode (assetRepository,
+# bot, communication, aiServices). Per-service override services.<service>.defaultReadMode (same values; unset or ""
+# takes this value). Unset or "" renders AuditOnly; any other value (also a YAML boolean or number), an override on a
+# service without the engine or a misplaced key fails the render. Set the same mode in the octo-helm-pro charts of the
+# other engine hosts (MCP, AI, reporting), or those hosts stay on AuditOnly. Switch a cluster to Enforce only after a
+# clean AuditOnly log (AB#11226); roll back by setting AuditOnly.
 dataPermissions:
   defaultWriteMode: AuditOnly
   typeRolesMode: ""
+  defaultReadMode: AuditOnly
 
 # AB#10577: mode of the communication write authorization (CommunicationWriteAuthorization:Mode): LogOnly or Enforce.
 # Read by the asset repository (Enforce raises the writer sets of the four deploy-deciding System.Communication types to
@@ -136,6 +155,19 @@ dataPermissions:
 # Arm only by AB#9354; roll back by setting LogOnly (needs a restart, which the changed environment triggers).
 communicationWriteAuthorization:
   mode: ""
+
+# AB#11222 / AB#11227: mode of the communication controller's read authorization (CommunicationReadAuthorization:Mode):
+# the read endpoints (policy TenantCommunicationApiReadOnly) need the API scope plus a reader role (CommunicationManagement,
+# TenantManagement, Development, WorkloadDeployment or TenantReader). Breaking in Enforce: a caller with the scope but
+# without one of these roles gets 403 (code CommunicationReaderRoleRequired).
+#   AuditOnly - default: the call passes; every call Enforce would refuse is logged as a warning (the survey).
+#   Enforce   - such calls are refused with 403.
+#   Off       - no check and no log; emergency exit only.
+# Rendered as OCTO_COMMUNICATIONREADAUTHORIZATION__MODE on communication. Unset or "" renders AuditOnly; any other value
+# (also a YAML boolean or number) or another key below communicationReadAuthorization fails the render. Switch a cluster
+# to Enforce only after a clean AuditOnly log (AB#11226); roll back by setting AuditOnly.
+communicationReadAuthorization:
+  mode: AuditOnly
 
 imageDefaults:
   pullPolicy: IfNotPresent
