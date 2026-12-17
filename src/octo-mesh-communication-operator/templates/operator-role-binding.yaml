@@ -19,5 +19,5 @@ roleRef:
 {{- end }}
 subjects:
 - kind: ServiceAccount
-  name: {{ include "octoMeshCommunicationOperator.serviceAccountName" . }}
+  name: {{ include "octoMeshCommunicationOperator.serviceAccountName" . | quote }}
   namespace: {{ .Release.Namespace }}

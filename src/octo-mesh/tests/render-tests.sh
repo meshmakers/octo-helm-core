@@ -1494,16 +1494,17 @@ rm -f "$FSF"
 # workloads can share the operator's namespace and run as `default`, so `default` is never bound.
 documents_of_kind() { tr -d '\r' <<<"$OUT" | awk -v kind="$1" 'BEGIN{RS="\n---\n"} $0 ~ ("(^|\n)kind: " kind "(\n|$)")'; }
 binding_subjects() { documents_of_kind "$1" | sed -n '/^subjects:/,$p'; }
-subject_of() { printf 'subjects:\n- kind: ServiceAccount\n  name: %s\n  namespace: %s' "$1" "$2"; }
+subject_of() { printf 'subjects:\n- kind: ServiceAccount\n  name: "%s"\n  namespace: %s' "$1" "$2"; }
 account_names() { documents_of_kind ServiceAccount | grep -E '^  (name|namespace):' | tr '\n' ' ' | tr -s ' '; }
-pod_account() { documents_of_kind Deployment | grep -E '^      serviceAccountName:' | tr -s ' '; }
+pod_account() { documents_of_kind Deployment | grep -E '^      serviceAccount(Name)?:' | tr '\n' ' ' | tr -s ' '; }
+pod_names_twice() { printf ' serviceAccountName: "%s" serviceAccount: "%s" ' "$1" "$1"; }
 granted_api_groups() { documents_of_kind "$1" | sed -n '/apiGroups:/,/resources:/p'; }
 for rbac_scope in cluster namespace; do
   if [ "$rbac_scope" = cluster ]; then role_kind=ClusterRole; foreign_role_kind=Role
   else role_kind=Role; foreign_role_kind=ClusterRole; fi
   OUT="$(op --namespace octo --set rbac.scope=$rbac_scope)"
-  check "operator account ($rbac_scope): one ServiceAccount, named like the operator" test "$(account_names)" = " name: communication-operator namespace: octo "
-  check "operator account ($rbac_scope): the operator pod names it"      test "$(pod_account)" = " serviceAccountName: communication-operator"
+  check "operator account ($rbac_scope): one ServiceAccount, named like the operator" test "$(account_names)" = " name: \"communication-operator\" namespace: octo "
+  check "operator account ($rbac_scope): the operator pod names it in both fields" test "$(pod_account)" = "$(pod_names_twice communication-operator)"
   check "operator account ($rbac_scope): the binding names only it"      test "$(binding_subjects ${role_kind}Binding)" = "$(subject_of communication-operator octo)"
   check "operator account ($rbac_scope): one binding, none of the other scope" \
     test "$(grep -c "^kind: ${role_kind}Binding$" <<<"$OUT") $(grep -c "^kind: ${foreign_role_kind}Binding$" <<<"$OUT" || true)" = "1 0"
@@ -1512,14 +1513,17 @@ for rbac_scope in cluster namespace; do
 done
 OUT="$(op --namespace octo --set fullnameOverride=edge-operator)"
 check "operator account: fullnameOverride names account, pod and binding alike" \
-  test "$(account_names)|$(pod_account)|$(binding_subjects ClusterRoleBinding)" = " name: edge-operator namespace: octo | serviceAccountName: edge-operator|$(subject_of edge-operator octo)"
+  test "$(account_names)|$(pod_account)|$(binding_subjects ClusterRoleBinding)" = " name: \"edge-operator\" namespace: octo |$(pod_names_twice edge-operator)|$(subject_of edge-operator octo)"
 WEBHOOK_CERTIFICATES=(--set serviceHooks.caKey=a --set serviceHooks.caCrt=b --set serviceHooks.svcKey=c --set serviceHooks.svcCrt=d)
 DEFAULT_RENDER="$(op --namespace octo "${WEBHOOK_CERTIFICATES[@]}")"
 OUT="$(op --namespace octo "${WEBHOOK_CERTIFICATES[@]}" --set serviceAccount=null)"
-check "operator account: renders without account values (--reuse-values)" test "$(pod_account)|$OUT" = " serviceAccountName: communication-operator|$DEFAULT_RENDER"
+check "operator account: renders without account values (--reuse-values)" test "$(pod_account)|$OUT" = "$(pod_names_twice communication-operator)|$DEFAULT_RENDER"
 OUT="$(op --namespace octo "${WEBHOOK_CERTIFICATES[@]}" --set serviceAccount.create=false --set serviceAccount.name=default)"
-check "operator account: no value moves the operator back to default"    test "$(pod_account)|$OUT" = " serviceAccountName: communication-operator|$DEFAULT_RENDER"
+check "operator account: no value moves the operator back to default"    test "$(pod_account)|$OUT" = "$(pod_names_twice communication-operator)|$DEFAULT_RENDER"
 renders_fail "operator account: an operator named default fails the render" "must not be 'default'" op --set fullnameOverride=default
+for padded_default in "default " " default" $'default\t'; do
+  renders_fail "operator account: '$padded_default' with white space fails the render" "must not be 'default'" op --set-string "fullnameOverride=$padded_default"
+done
 
 # 40. AB#11227: default reader mode of the runtime engine (DataPermissions:DefaultReaders:Mode) on every engine host and
 # the communication controller's read authorization (CommunicationReadAuthorization:Mode), both chart default AuditOnly

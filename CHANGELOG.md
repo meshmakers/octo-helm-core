@@ -8,6 +8,8 @@
   `rbac.scope: namespace`, the `RoleBinding` names only it. Until now the rights were bound to `default`, the account every
   workload pod of the namespace runs as unless its chart renders one. No new value, so an upgrade with `--reuse-values`
   works; the binding keeps its name and its subject is replaced in place. `fullnameOverride: default` fails the render.
+  The pod names the account in `serviceAccountName` and in the deprecated `serviceAccount`, so that a rollback to an
+  earlier chart removes both and does not leave the pod on a deleted account.
   **Breaking:** whatever else used the rights of `default` in the operator's namespace loses them, and a role binding
   created by hand for the operator must name the new account. Image pull secrets attached to `default` no longer reach the
   operator pod (use `imagePullSecrets`). Roll out together with the operator version that refuses workloads naming a
