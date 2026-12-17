@@ -1466,4 +1466,61 @@ renders_fail "fixup: value on another service fails"               "services.ass
 renders_fail "fixup: value at the root fails"                      "fixupScripts is not supported" render --set fixupScripts.enabled=true
 rm -f "$FSF"
 
+# 40. AB#11227: default reader mode of the runtime engine (DataPermissions:DefaultReaders:Mode) on every engine host and
+# the communication controller's read authorization (CommunicationReadAuthorization:Mode), both chart default AuditOnly
+RM=OCTO_DATAPERMISSIONS__DEFAULTREADERS__MODE
+CR=OCTO_COMMUNICATIONREADAUTHORIZATION__MODE
+rmd() { grep -A1 "name: $RM" <<<"$(dep "$1")" | grep -o 'value: "[A-Za-z]*"' | tr '\n' ' '; }
+rmds() { echo "$(rmd asset-rep-services)$(rmd bot-services)$(rmd communication-controller-services)$(rmd ai-services)"; }
+crm() { grep -A1 "name: $CR" <<<"$(dep "$1")" | grep -o 'value: "[A-Za-z]*"' | tr '\n' ' '; }
+OUT="$(render "${AI[@]}")"
+check "AB#11227 engine host deployments were found (test is not vacuous)" test -n "$(dep asset-rep-services)" -a -n "$(dep bot-services)" -a -n "$(dep communication-controller-services)" -a -n "$(dep ai-services)"
+check "default reader mode defaults to AuditOnly on the four engine hosts" test "$(rmds)" = "$(wall AuditOnly)"
+check "default reader mode rendered exactly four times"          test "$(grep -c "name: $RM" <<<"$OUT")" = 4
+check "communication read authorization defaults to AuditOnly"   test "$(crm communication-controller-services)" = 'value: "AuditOnly" '
+check "communication read authorization rendered exactly once"   test "$(grep -c "name: $CR" <<<"$OUT")" = 1
+for svc in identity platform-services; do
+  check "$svc carries no default reader mode"                    test -z "$(rmd "$svc")"
+  check "$svc carries no communication read authorization"       test -z "$(crm "$svc")"
+done
+for m in Off AuditOnly Enforce; do
+  OUT="$(render "${AI[@]}" --set dataPermissions.defaultReadMode=$m)"
+  check "reader global $m renders $m on the four engine hosts"   test "$(rmds)" = "$(wall $m)"
+  check "reader global $m leaves the writer mode alone"          test "$(wmodes)" = "$(wall AuditOnly)"
+  OUT="$(render "${AI[@]}" --set communicationReadAuthorization.mode=$m)"
+  check "communication read authorization $m renders $m"         test "$(crm communication-controller-services)" = "value: \"$m\" "
+done
+OUT="$(render "${AI[@]}" --set-string 'dataPermissions.defaultReadMode=' --set-string 'communicationReadAuthorization.mode=')"
+check "reader global empty renders AuditOnly"                    test "$(rmds)" = "$(wall AuditOnly)"
+check "communication read authorization empty renders AuditOnly" test "$(crm communication-controller-services)" = 'value: "AuditOnly" '
+OUT="$(render "${AI[@]}" --set communicationReadAuthorization=null --set dataPermissions.defaultReadMode=null)"
+check "reader global null renders AuditOnly"                     test "$(rmds)" = "$(wall AuditOnly)"
+check "communication read authorization null renders AuditOnly"  test "$(crm communication-controller-services)" = 'value: "AuditOnly" '
+OUT="$(render "${AI[@]}" --set dataPermissions.defaultReadMode=Enforce --set services.communication.defaultReadMode=AuditOnly)"
+check "reader per-service override wins (communication AuditOnly)" test "$(rmds)" = 'value: "Enforce" value: "Enforce" value: "AuditOnly" value: "Enforce" '
+OUT="$(render "${AI[@]}" --set dataPermissions.defaultReadMode=Enforce --set-string 'services.bot.defaultReadMode=')"
+check "reader empty override takes the global value"             test "$(rmd bot-services)" = 'value: "Enforce" '
+renders_fail "reader lower-case global fails"                    "dataPermissions.defaultReadMode must be Off, AuditOnly or Enforce, got 'enforce'" render --set dataPermissions.defaultReadMode=enforce
+renders_fail "reader boolean global fails with the quote hint"   "dataPermissions.defaultReadMode must be Off, AuditOnly or Enforce as a string, got the YAML boolean 'true'" render --set dataPermissions.defaultReadMode=true
+renders_fail "reader LogOnly fails"                              "dataPermissions.defaultReadMode must be Off, AuditOnly or Enforce, got 'LogOnly'" render --set dataPermissions.defaultReadMode=LogOnly
+renders_fail "reader invalid override fails"                     "services.bot.defaultReadMode must be Off, AuditOnly or Enforce, got 'On'" render --set services.bot.defaultReadMode=On
+renders_fail "reader invalid override on a service not deployed fails" "services.aiServices.defaultReadMode must be Off, AuditOnly or Enforce, got 'x'" render --set services.aiServices.defaultReadMode=x
+renders_fail "reader override on identity fails"                 "services.identity.defaultReadMode is not supported" render --set services.identity.defaultReadMode=Enforce
+renders_fail "reader root-level key fails"                       "defaultReadMode is not a known value" render --set defaultReadMode=Enforce
+renders_fail "reader key under tenantAuthorization fails"        "tenantAuthorization.defaultReadMode is not a known value" render --set tenantAuthorization.defaultReadMode=Enforce
+renders_fail "reader misspelled key under dataPermissions fails" "dataPermissions.defaultReadmode is not a known value" render --set dataPermissions.defaultReadmode=Enforce
+renders_fail "read authorization LogOnly (the write word) fails" "communicationReadAuthorization.mode must be Off, AuditOnly or Enforce, got 'LogOnly'" render --set communicationReadAuthorization.mode=LogOnly
+renders_fail "read authorization boolean fails"                  "communicationReadAuthorization.mode must be Off, AuditOnly or Enforce as a string" render --set communicationReadAuthorization.mode=false
+renders_fail "read authorization not a map fails"                "communicationReadAuthorization must be a map with the key mode" render --set communicationReadAuthorization=Enforce
+renders_fail "read authorization unknown key fails"              "communicationReadAuthorization.Mode is not a known value" render --set communicationReadAuthorization.Mode=Enforce
+renders_fail "read authorization under a service fails"          "services.communication.readAuthorization is not a known value" render --set services.communication.readAuthorization.mode=Enforce
+renders_fail "read authorization invalid with communication off fails" "communicationReadAuthorization.mode must be Off, AuditOnly or Enforce, got 'nope'" render --set communicationReadAuthorization.mode=nope --set services.communication.deploy=false
+RFILE="$(mktemp)"
+printf 'dataPermissions:\n  defaultReadMode: Off\n' > "$RFILE"
+renders_fail "values file: unquoted Off fails with the quote hint" "dataPermissions.defaultReadMode must be Off, AuditOnly or Enforce as a string" render -f "$RFILE"
+printf 'dataPermissions:\n  defaultReadMode: Enforce\ncommunicationReadAuthorization:\n  mode: Enforce\n' > "$RFILE"
+OUT="$(render "${AI[@]}" -f "$RFILE")"
+check "values file: both read modes Enforce"                     test "$(rmds)$(crm communication-controller-services)" = "$(wall Enforce)value: \"Enforce\" "
+rm -f "$RFILE"
+
 exit $fail

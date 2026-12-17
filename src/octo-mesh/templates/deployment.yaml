@@ -28,6 +28,9 @@
 {{- /* AB#10577: type roles mode and communication write authorization, validated once and independent of deploy */}}
 {{- include "octo-mesh.type-roles-mode-validate" . }}
 {{- include "octo-mesh.communication-write-authorization-validate" . }}
+{{- /* AB#11227: default reader mode and communication read authorization, validated once and independent of deploy */}}
+{{- include "octo-mesh.default-read-mode-validate" . }}
+{{- include "octo-mesh.communication-read-authorization-validate" . }}
 {{- /* AB#10133: operator hub identity values, validated once and independent of deploy (output discarded) */}}
 {{- $_ := include "octo-mesh.operator-hub-identity-env" (dict "cfg" ((.Values.services.communication | default dict).operatorHubIdentity)) }}
 {{- /* AB#10274: workload allow-list values, checked once per render and independent of deploy (output discarded) */}}

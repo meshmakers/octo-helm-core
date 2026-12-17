@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added (AB#11227)
+- **octo-mesh: values `dataPermissions.defaultReadMode` and `communicationReadAuthorization.mode`** (both `AuditOnly` by
+  default), the two read modes of the read gate (AB#10501). `dataPermissions.defaultReadMode` (per-service override
+  `services.<engine host>.defaultReadMode`) is rendered as `OCTO_DATAPERMISSIONS__DEFAULTREADERS__MODE` on the engine
+  hosts assetRepository, bot, communication and aiServices, like `defaultWriteMode`;
+  `communicationReadAuthorization.mode` as `OCTO_COMMUNICATIONREADAUTHORIZATION__MODE` on communication. Values `Off`,
+  `AuditOnly` or `Enforce` as a string; unset or `""` renders `AuditOnly`; any other value, a YAML boolean, an override
+  on a service without the engine and a misplaced `defaultread`/`readauth` key fail the render. **Breaking with
+  `Enforce`:** a caller (user or client) without a role of the type's reader set reads no entity of a type no enforced
+  data policy governs (0 rows, subscriptions and stream-data reads refused), and a caller of the controller's read
+  endpoints without a reader role (`CommunicationManagement`, `TenantManagement`, `Development`, `WorkloadDeployment`,
+  `TenantReader`) gets 403. Switch a cluster only after a clean AuditOnly log (AB#11226). The rendered environment
+  changes on every engine host (explicit `AuditOnly`), so an upgrade restarts those pods once without a change in
+  behaviour.
+
 ### Added (AB#11141)
 - **octo-mesh-communication-operator: values `operator.runtimeReadGuardMode`, `operator.runtimeReadGuardDefaultTake` and
   `operator.runtimeReadGuardMaxResultTake`** (all empty by default), rendered as `OPERATOR__RUNTIMEREADGUARDMODE`,
