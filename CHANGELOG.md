@@ -10,10 +10,13 @@
   works; the binding keeps its name and its subject is replaced in place. `fullnameOverride: default` fails the render.
   The pod names the account in `serviceAccountName` and in the deprecated `serviceAccount`, so that a rollback to an
   earlier chart removes both and does not leave the pod on a deleted account.
+  On ServiceAccounts the role now grants `get`, `list`, `watch`, `create`, `update`, `patch` and `delete` instead of
+  `*`, in both scopes, so the operator can no longer impersonate ServiceAccounts.
   **Breaking:** whatever else used the rights of `default` in the operator's namespace loses them, and a role binding
   created by hand for the operator must name the new account. Image pull secrets attached to `default` no longer reach the
   operator pod (use `imagePullSecrets`). Roll out together with the operator version that refuses workloads naming a
-  ServiceAccount from outside their own release. README section "ServiceAccount of the operator"; render tests section 37.
+  ServiceAccount from outside their own release, or before it.
+  After a rollback an empty account name or `default` on the operator Deployment is correct. README section "ServiceAccount of the operator"; render tests section 37.
 
 ### Added (AB#11141)
 - **octo-mesh-communication-operator: values `operator.runtimeReadGuardMode`, `operator.runtimeReadGuardDefaultTake` and
