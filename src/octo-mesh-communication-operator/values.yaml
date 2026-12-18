@@ -220,6 +220,17 @@ operator:
   runtimeReadGuardDefaultTake: ""
   runtimeReadGuardMaxResultTake: ""
 
+  # The MCP servers the mesh adapters of this cluster may send a service-account or delegated caller token to
+  # (McpToolCall@1, LlmQuery@1, AnthropicAiQuery@1): base URLs separated by comma, semicolon or space, e.g. the
+  # installation's MCP service "https://mcp.example.com". Rendered as OPERATOR__MCPSERVERALLOWLIST only when set. The
+  # operator passes it to every octo-mesh-adapter workload as `--set mcpServerAllowList`, also when it is empty, so no
+  # ValueOverride or ValuesYaml of a workload can set the list. Empty (default): the adapters send no such token to any
+  # MCP server - the shipped System.Ai.Knowledge McpToolCall@1 pipelines fail, LlmQuery@1 / AnthropicAiQuery@1 nodes with
+  # an MCP identity run without MCP tools. Set it per cluster in the values of the operator release (not in the values
+  # file the octo-mesh release shares, which refuses the key), never as a chart default. Anything
+  # but a string fails the render; the adapter checks each entry (https only, plain http only on loopback).
+  mcpServerAllowList: ""
+
   # Base URI of the asset repository services the adapters reach (AB#9563), set per cluster from the cluster's asset
   # repository URL, e.g. "http://octo-mesh-asset-rep-services.octo.svc.cluster.local/" (the octo-mesh chart's service
   # <release>-asset-rep-services in namespace octo, port 80); edge clusters use the central public https URL. Projected into each workload's Helm values as
