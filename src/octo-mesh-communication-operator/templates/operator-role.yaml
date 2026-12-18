@@ -22,9 +22,21 @@ rules:
   - services
   - secrets
   - configmaps
-  - serviceaccounts
   verbs:
   - '*'
+# Named verbs, because '*' on serviceaccounts includes impersonating them.
+- apiGroups:
+  - ""
+  resources:
+  - serviceaccounts
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
 - apiGroups:
   - apps
   resources:
