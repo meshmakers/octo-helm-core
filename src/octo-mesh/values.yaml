@@ -983,6 +983,8 @@ services:
     #                         the same path): the charts whose manifest may contain cluster-scoped objects. Checked
     #                         here, not rendered for the controller. Keep the list in one values file per cluster that
     #                         both the octo-mesh and the octo-mesh-communication-operator release get.
+    #   clusterSecretTenantImages - [{tenantId, repository}] (AB#10774): read by the communication operator only;
+    #                         checked here, not rendered for the controller.
     # Any other key, a wrong shape, a duplicate or Enforce without a Helm repository fails the render.
     workloadAllowList:
       mode: Audit
@@ -990,6 +992,7 @@ services:
       imageRegistries: []
       clusterSecretCharts: []
       clusterScopedCharts: []
+      clusterSecretTenantImages: []
     # Service-account impersonation switch (AB#5114, SECRET phase 3). false (default): the
     # controller answers `apply=true` on POST {tenantId}/v1/serviceAccount/switchToImpersonation
     # with 409, the dry run (apply=false) always works. true: the switch may clear the stored
