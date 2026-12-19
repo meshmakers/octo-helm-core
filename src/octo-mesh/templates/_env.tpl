@@ -848,7 +848,7 @@ label key (those always contain a "/", e.g. nginx.ingress.kubernetes.io/allowlis
 {{- $allowKey := or (regexMatch "workloads?allow" $norm) (and (not (contains "/" $k)) (regexMatch "allowlists?$" $norm)) }}
 {{- if and (or $allowKey (regexMatch "adapterpool|hubauthori|mutations?scop|operatorhubident|defaultwrit|typeroles?|writeauth|defaultread|readauth" $norm)) (not (has $full $legal)) }}
 {{- if $allowKey }}
-{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts)" $full) }}
+{{- fail (printf "%s is not a known value: the workload allow-list is set only by services.communication.workloadAllowList (mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts, clusterSecretTenantImages)" $full) }}
 {{- else if regexMatch "operatorhubident" $norm }}
 {{- fail (printf "%s is not a known value: the operator hub identity is set only by services.communication.operatorHubIdentity (mode, centralClientIds, edgeOperators)" $full) }}
 {{- else if regexMatch "typeroles?" $norm }}
@@ -1109,12 +1109,12 @@ repository (it would refuse every workload). Checked once per render, independen
 {{- fail (printf "services.communication.workloadAllowList must be a map, got '%v'" $cfg) }}
 {{- end }}
 {{- range $k, $_ := $cfg }}
-{{- if not (has $k (list "mode" "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts")) }}
-{{- fail (printf "services.communication.workloadAllowList.%s is not a known value: known are mode, helmRepositories, imageRegistries, clusterSecretCharts and clusterScopedCharts" $k) }}
+{{- if not (has $k (list "mode" "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts" "clusterSecretTenantImages")) }}
+{{- fail (printf "services.communication.workloadAllowList.%s is not a known value: known are mode, helmRepositories, imageRegistries, clusterSecretCharts, clusterScopedCharts and clusterSecretTenantImages" $k) }}
 {{- end }}
 {{- end }}
 {{- $lists := dict }}
-{{- range $name := list "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts" }}
+{{- range $name := list "helmRepositories" "imageRegistries" "clusterSecretCharts" "clusterScopedCharts" "clusterSecretTenantImages" }}
 {{- $l := get $cfg $name }}
 {{- if kindIs "invalid" $l }}
 {{- $l = list }}
@@ -1204,6 +1204,39 @@ values file feeds both releases, so it is accepted and checked here, but never r
   value: {{ trim $chart.chartName | quote }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- /* AB#10774: clusterSecretTenantImages - per tenant, the one image repository its workloads with cluster secrets may
+name in their own values (image.repository, plus a plain image.tag); the registry stays the cluster's. The operator
+reads it (WorkloadAllowListOptions.ClusterSecretTenantImages); the controller ignores it. A repository is a path below
+the cluster registry: lower-case components, at least two, and a first one without a dot or port, so it never names a
+registry host. */ -}}
+{{- $seen = dict }}
+{{- range $i, $entry := $lists.clusterSecretTenantImages }}
+{{- if not (kindIs "map" $entry) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d] must be a map with tenantId and repository, got '%v'" $i $entry) }}
+{{- end }}
+{{- range $k, $_ := $entry }}
+{{- if not (has $k (list "tenantId" "repository")) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].%s is not a known value: known are tenantId and repository" $i $k) }}
+{{- end }}
+{{- end }}
+{{- range $f := list "tenantId" "repository" }}
+{{- $v := get $entry $f }}
+{{- if or (not (kindIs "string" $v)) (eq (trim $v) "") }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].%s must be a non-empty string, got '%v'" $i $f $v) }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" (trim $entry.tenantId)) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].tenantId must be a tenant id, got '%v'" $i $entry.tenantId) }}
+{{- end }}
+{{- if or (gt (len (trim $entry.repository)) 255) (not (regexMatch "^[a-z0-9]+([_-][a-z0-9]+)*(/[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*)+$" (trim $entry.repository))) }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].repository must be an image repository path without registry host, tag or digest, e.g. meshmakers/fda-seen-adapter, got '%v'" $i $entry.repository) }}
+{{- end }}
+{{- $key := printf "%s|%s" (lower (trim $entry.tenantId)) (trim $entry.repository) }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d]: repository '%s' of tenant '%s' is listed twice" $i $entry.repository $entry.tenantId) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
 {{- end }}
 {{- end }}
 

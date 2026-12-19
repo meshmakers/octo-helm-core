@@ -1596,4 +1596,30 @@ OUT="$(render "${AI[@]}" -f "$RFILE")"
 check "values file: both read modes Enforce"                     test "$(rmds)$(crm communication-controller-services)" = "$(wall Enforce)value: \"Enforce\" "
 rm -f "$RFILE"
 
+# 41. AB#10774: per tenant the one image repository its workloads with cluster secrets may name
+#     (services.communication.workloadAllowList.clusterSecretTenantImages), rendered for the operator only
+#     (OCTO_WORKLOADALLOWLIST__CLUSTERSECRETTENANTIMAGES__<i>__TENANTID / __REPOSITORY); the controller ignores it.
+TIV="$(mktemp)"; printf 'services:\n  communication:\n    workloadAllowList:\n      clusterSecretTenantImages:\n        - tenantId: fda-seen\n          repository: meshmakers/fda-seen-adapter\n        - tenantId: " other_tenant "\n          repository: " meshmakers/other-adapter "\n' >"$TIV"
+OUT="$(op -f "$TIV")"
+check "operator: tenant image 0 is rendered"                   test "$(wav CLUSTERSECRETTENANTIMAGES__0__TENANTID) $(wav CLUSTERSECRETTENANTIMAGES__0__REPOSITORY)" = 'value: "fda-seen" value: "meshmakers/fda-seen-adapter"'
+check "operator: tenant image 1 is rendered trimmed"           test "$(wav CLUSTERSECRETTENANTIMAGES__1__TENANTID) $(wav CLUSTERSECRETTENANTIMAGES__1__REPOSITORY)" = 'value: "other_tenant" value: "meshmakers/other-adapter"'
+check "operator: mode plus four tenant image variables"        test "$(grep -c "name: ${WA}" <<<"$OUT")" = 5
+OUT="$(op)"
+check "operator: no tenant image variable by default"          test "$(grep -c "CLUSTERSECRETTENANTIMAGES" <<<"$OUT")" = 0
+OUT="$(render -f "$TIV")"
+check "octo-mesh: the same file renders, no tenant image variable for the controller" test "$(grep -c "CLUSTERSECRETTENANTIMAGES" <<<"$OUT")" = 0
+for c in op render; do
+renders_fail "$c: tenant image with a registry host fails"     "clusterSecretTenantImages[0].repository must be an image repository path" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=fda-seen' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=docker.io/meshmakers/fda-seen-adapter'
+renders_fail "$c: tenant image with a port fails"              "clusterSecretTenantImages[0].repository must be an image repository path" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=fda-seen' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=localhost:5000/meshmakers/x'
+renders_fail "$c: tenant image with a tag fails"               "clusterSecretTenantImages[0].repository must be an image repository path" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=fda-seen' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=meshmakers/x:latest'
+renders_fail "$c: tenant image with a digest fails"            "clusterSecretTenantImages[0].repository must be an image repository path" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=fda-seen' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=meshmakers/x@sha256'
+renders_fail "$c: tenant image with one component fails"       "clusterSecretTenantImages[0].repository must be an image repository path" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=fda-seen' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=fda-seen-adapter'
+renders_fail "$c: tenant image without tenant fails"           "clusterSecretTenantImages[0].tenantId must be a non-empty string" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=meshmakers/x'
+renders_fail "$c: tenant image with a wildcard tenant fails"   "clusterSecretTenantImages[0].tenantId must be a tenant id" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=*' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=meshmakers/x'
+renders_fail "$c: tenant image with an unknown key fails"      "clusterSecretTenantImages[0].registry is not a known value" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=a' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=meshmakers/x' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].registry=docker.io'
+renders_fail "$c: tenant images as a map fails"                "clusterSecretTenantImages must be a list" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages.tenantId=a'
+renders_fail "$c: duplicate tenant image fails"                "is listed twice" $c --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].tenantId=a' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[0].repository=meshmakers/x' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[1].tenantId=A' --set 'services.communication.workloadAllowList.clusterSecretTenantImages[1].repository=meshmakers/x'
+done
+rm -f "$TIV"
+
 exit $fail

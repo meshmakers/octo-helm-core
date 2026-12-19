@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added (AB#10774, security)
+- **`services.communication.workloadAllowList.clusterSecretTenantImages`** (empty by default) in the octo-mesh and the
+  communication operator chart: entries `{tenantId, repository}` name, per tenant, the one image repository its
+  workloads with `ReceivesClusterSecrets` may set in their own values (`image.repository` exactly, `image.tag` a plain
+  tag; the registry stays the cluster's). The operator chart renders
+  `OCTO_WORKLOADALLOWLIST__CLUSTERSECRETTENANTIMAGES__<i>__TENANTID` / `__REPOSITORY`; the octo-mesh chart only checks
+  the entries (the controller ignores them). A repository with a registry host, port, tag or digest, a single path
+  component, a missing or non-plain tenant id, an unknown key and a duplicate fail the render. **Release order:** this
+  chart before any cluster values set the key, since an older chart fails the render on it. Render tests section 41.
+
 ### Fixed (AB#11233)
 - **octo-mesh-communication-operator: the operator runs under a ServiceAccount of its own.** The chart renders the account
   (named like the operator, `fullnameOverride`), the operator pod uses it, and the `ClusterRoleBinding` or, with
