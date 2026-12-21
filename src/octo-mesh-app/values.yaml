@@ -1,0 +1,92 @@
+# Generic chart for an OctoMesh Application or edge adapter deployed by the communication operator.
+# The communication controller fills configFile.*, secretEnv.* and secretFiles.* from the workload's ConfigFile
+# (System.Communication DeployableWorkload.ConfigFile); everything else comes from the workload's ValuesYaml.
+
+replicaCount: 1
+
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+  # Optional registry prefix, as in the other OctoMesh charts.
+  privateRegistry: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Container command and arguments; empty keeps the image's entrypoint.
+command: []
+args: []
+
+# Plain (non-secret) environment variables, NAME: value.
+env: {}
+
+# Secret environment variables, NAME: { valueFrom: { secretKeyRef: { name, key } } }. Set by the operator from secret
+# value overrides (secretEnv.NAME) only: a plain value here fails the render, so a secret never lands in the values.
+secretEnv: {}
+
+# The config file rendered by the communication controller (ConfigMap, mounted read-only at configMountPath/name).
+configFile:
+  name: ""
+  content: ""
+# Further non-secret files, file name: content, mounted next to the config file.
+configFiles: {}
+configMountPath: /etc/octo-app
+
+# Secret files, file name: { valueFrom: { secretKeyRef: { name, key } } }, from secret value overrides
+# (secretFiles.NAME) only; mounted read-only (mode 0400) at secretFilesMountPath/NAME.
+secretFiles: {}
+secretFilesMountPath: /etc/octo-app-secrets
+
+# Set by the operator (--set) to a salted HMAC of the release's secret values; the pod restarts when it changes.
+octoSecretsChecksum: ""
+
+# A durable volume for the app's own store. With persistence the Deployment uses the Recreate strategy, so two pods
+# never hold a ReadWriteOnce volume at the same time.
+persistence:
+  enabled: false
+  size: 1Gi
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  mountPath: /data
+  # Keep the PVC when the release is uninstalled.
+  keep: true
+
+# Run in the node's network namespace (e.g. an app that talks to devices in the local network).
+hostNetwork: false
+
+# Validates the rendered config before the app starts: an init container that runs validator.command with the
+# config directory mounted. A failing validator keeps the pod from becoming ready, the rollout fails and Helm rolls
+# back to the previous release (the operator deploys with --atomic).
+validator:
+  enabled: false
+  image: ""
+  command: []
+
+ports: []
+#  - name: http
+#    containerPort: 8080
+
+service:
+  enabled: false
+  type: ClusterIP
+  port: 80
+  targetPort: http
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+podSecurityContext: {}
+securityContext: {}
+resources: {}
+livenessProbe: {}
+readinessProbe: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

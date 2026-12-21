@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added (AB#10378, security)
+- **New chart `octo-mesh-app`**: a generic chart for an OctoMesh Application or edge adapter deployed by the
+  communication operator. `configFile.name` / `configFile.content` (filled by the communication controller from the
+  workload's config entity) and `configFiles` go into a ConfigMap mounted read-only at `configMountPath`, with a
+  `checksum/config` pod annotation; `secretEnv.<NAME>` and `secretFiles.<name>` accept only the operator's
+  `valueFrom.secretKeyRef` envelope (a plain value fails the render) and become env `secretKeyRef`s and projected
+  secret volume items (mode 0400, `secretFilesMountPath`); `octoSecretsChecksum` (the operator's salted HMAC) becomes
+  `checksum/secrets`. Optional `persistence` (PVC, kept on uninstall, Deployment strategy `Recreate`), `hostNetwork`
+  (with `ClusterFirstWithHostNet`) and a `validator` init container that checks the config before the app starts.
+  Render tests `src/octo-mesh-app/tests/render-tests.sh`, run by the pipeline; packaged and published like the other
+  charts.
+- **octo-mesh-communication-operator:** the operator role grants named verbs on `persistentvolumeclaims` (both scopes)
+  for the PVC of `octo-mesh-app`. No right on namespaces: the operator deploys into the site namespace and never
+  creates one (decided by Odin 2026-12-21). Render tests section 37.
+
 ### Added (AB#10774, security)
 - **`services.communication.workloadAllowList.clusterSecretTenantImages`** (empty by default) in the octo-mesh and the
   communication operator chart: entries `{tenantId, repository}` name, per tenant, the one image repository its

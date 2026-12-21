@@ -72,6 +72,11 @@ stages:
             displayName: 'helm render tests octo-mesh'
             workingDirectory: '$(System.DefaultWorkingDirectory)'
 
+          # ---- octo-mesh-app render tests ----
+          - bash: bash src/octo-mesh-app/tests/render-tests.sh
+            displayName: 'helm render tests octo-mesh-app'
+            workingDirectory: '$(System.DefaultWorkingDirectory)'
+
           # ---- octo-mesh ----
           - task: HelmDeploy@0
             displayName: 'helm package octo-mesh'
@@ -177,6 +182,33 @@ stages:
               chartName: octo-mesh-schema-provider
               chartVersion: $(ChartVersion)
               chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-schema-provider-$(ChartVersion).tgz
+              githubTokenVariable: HelmChartBuildGhToken
+              condition: and(succeeded(), eq(variables.isRelease, true))
+
+          # ---- octo-mesh-app ----
+          - task: HelmDeploy@0
+            displayName: 'helm package octo-mesh-app'
+            inputs:
+              command: package
+              chartPath: '$(System.DefaultWorkingDirectory)/src/octo-mesh-app'
+              chartVersion: '$(ChartVersion)'
+              destination: '$(Build.artifactstagingdirectory)'
+              arguments: '--app-version $(Build.BuildNumber)'
+          - template: ci-templates/publish-helm-chart.yml@helmChartBuild
+            parameters:
+              channel: dev
+              chartName: octo-mesh-app
+              chartVersion: $(ChartVersion)
+              chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-app-$(ChartVersion).tgz
+              githubTokenVariable: HelmChartBuildGhToken
+              condition: and(succeeded(), eq(variables.isMain, true))
+          - template: ci-templates/publish-helm-chart.yml@helmChartBuild
+            parameters:
+              channel: release
+              chartCategory: platform
+              chartName: octo-mesh-app
+              chartVersion: $(ChartVersion)
+              chartTgzPath: $(Build.artifactstagingdirectory)/octo-mesh-app-$(ChartVersion).tgz
               githubTokenVariable: HelmChartBuildGhToken
               condition: and(succeeded(), eq(variables.isRelease, true))
 

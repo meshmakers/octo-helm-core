@@ -1,0 +1,4 @@
+{{ include "octo-mesh-app.fullname" . }} deployed (image {{ .Values.image.repository }}).
+{{- if .Values.configFile.name }}
+Config file: {{ .Values.configMountPath }}/{{ .Values.configFile.name }}
+{{- end }}

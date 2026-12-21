@@ -56,6 +56,21 @@ rules:
   - get
   - list
   - watch
+# The generic octo-mesh-app chart renders a PersistentVolumeClaim for an app's durable store
+# (persistence.enabled). Named verbs; namespaced only. No namespace right: the operator deploys into the
+# site namespace the operator chart install owns and never creates one.
+- apiGroups:
+  - ""
+  resources:
+  - persistentvolumeclaims
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
 # Helm-managed adapter / application charts render an Ingress when
 # `.Values.ingress.enabled` is set, so the operator needs to own them in
 # its pool namespace (same scope as Deployment/Service/Secret above).

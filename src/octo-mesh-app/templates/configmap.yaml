@@ -1,0 +1,18 @@
+{{- if include "octo-mesh-app.hasConfig" . }}
+{{- if and .Values.configFile.name (hasKey .Values.configFiles .Values.configFile.name) }}
+{{- fail (printf "configFiles must not contain the config file name '%s'" .Values.configFile.name) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "octo-mesh-app.configMapName" . }}
+  labels:
+    {{- include "octo-mesh-app.labels" . | nindent 4 }}
+data:
+  {{- if .Values.configFile.name }}
+  {{ .Values.configFile.name | quote }}: {{ .Values.configFile.content | default "" | toString | quote }}
+  {{- end }}
+  {{- range $name, $content := .Values.configFiles }}
+  {{ $name | quote }}: {{ $content | toString | quote }}
+  {{- end }}
+{{- end }}

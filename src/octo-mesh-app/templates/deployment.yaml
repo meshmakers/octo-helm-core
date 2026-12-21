@@ -1,0 +1,205 @@
+{{- if not .Values.image.repository }}
+{{- fail "image.repository is required" }}
+{{- end }}
+{{- range $name, $_ := .Values.env }}
+{{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $name) }}
+{{- fail (printf "env name '%s' is not allowed" $name) }}
+{{- end }}
+{{- if hasKey $.Values.secretEnv $name }}
+{{- fail (printf "'%s' is set in env and in secretEnv" $name) }}
+{{- end }}
+{{- end }}
+{{- range $name, $_ := .Values.secretEnv }}
+{{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $name) }}
+{{- fail (printf "secretEnv name '%s' is not allowed" $name) }}
+{{- end }}
+{{- end }}
+{{- range $name, $_ := .Values.secretFiles }}
+{{- if not (regexMatch "^[A-Za-z0-9_-]+$" $name) }}
+{{- fail (printf "secretFiles name '%s' is not allowed" $name) }}
+{{- end }}
+{{- end }}
+{{- $fileNames := keys .Values.configFiles }}
+{{- if .Values.configFile.name }}{{ $fileNames = append $fileNames .Values.configFile.name }}{{ end }}
+{{- range $fileNames }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]*$" .) }}
+{{- fail (printf "config file name '%s' is not allowed" .) }}
+{{- end }}
+{{- end }}
+{{- $hasConfig := include "octo-mesh-app.hasConfig" . }}
+{{- $image := printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- if .Values.image.privateRegistry }}{{ $image = printf "%s/%s" .Values.image.privateRegistry $image }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "octo-mesh-app.fullname" . }}
+  labels:
+    {{- include "octo-mesh-app.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    {{- if .Values.persistence.enabled }}
+    type: Recreate
+    {{- else }}
+    type: RollingUpdate
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "octo-mesh-app.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ printf "%s\n%s\n%s" .Values.configFile.name (.Values.configFile.content | default "" | toString) (toJson .Values.configFiles) | sha256sum }}
+        {{- with .Values.octoSecretsChecksum }}
+        checksum/secrets: {{ . | quote }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "octo-mesh-app.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "octo-mesh-app.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- if .Values.hostNetwork }}
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.validator.enabled }}
+      {{- if not (and .Values.validator.image .Values.validator.command) }}
+      {{- fail "validator.enabled needs validator.image and validator.command" }}
+      {{- end }}
+      initContainers:
+        - name: validate-config
+          image: {{ .Values.validator.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            {{- toYaml .Values.validator.command | nindent 12 }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            {{- if $hasConfig }}
+            - name: config
+              mountPath: {{ .Values.configMountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.secretFiles }}
+            - name: secret-files
+              mountPath: {{ .Values.secretFilesMountPath }}
+              readOnly: true
+            {{- end }}
+      {{- end }}
+      containers:
+        - name: app
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.ports }}
+          ports:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or .Values.env .Values.secretEnv }}
+          env:
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+            {{- range $name, $entry := .Values.secretEnv }}
+            - name: {{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  {{- include "octo-mesh-app.secretKeyRef" (list (printf "secretEnv.%s" $name) $entry) | nindent 18 }}
+            {{- end }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or $hasConfig .Values.secretFiles .Values.persistence.enabled }}
+          volumeMounts:
+            {{- if $hasConfig }}
+            - name: config
+              mountPath: {{ .Values.configMountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.secretFiles }}
+            - name: secret-files
+              mountPath: {{ .Values.secretFilesMountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+          {{- end }}
+      {{- if or $hasConfig .Values.secretFiles .Values.persistence.enabled }}
+      volumes:
+        {{- if $hasConfig }}
+        - name: config
+          configMap:
+            name: {{ include "octo-mesh-app.configMapName" . }}
+        {{- end }}
+        {{- if .Values.secretFiles }}
+        - name: secret-files
+          projected:
+            defaultMode: 0400
+            sources:
+              {{- range $name, $entry := .Values.secretFiles }}
+              {{- $ref := include "octo-mesh-app.secretKeyRef" (list (printf "secretFiles.%s" $name) $entry) | fromYaml }}
+              - secret:
+                  name: {{ $ref.name | quote }}
+                  items:
+                    - key: {{ $ref.key | quote }}
+                      path: {{ $name | quote }}
+              {{- end }}
+        {{- end }}
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "octo-mesh-app.fullname" . }}-data
+        {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
