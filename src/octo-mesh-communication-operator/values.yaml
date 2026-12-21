@@ -200,10 +200,10 @@ operator:
   # Upgrade those charts first.
   typeRolesMode: ""
 
-  # Node read guard of the adapters of this cluster (octo-construction-kit-engine RuntimeReadGuard, read by the
-  # mesh adapter's node reads GetRtEntitiesByType@1 and GetQueryById@1). All three are empty by default: nothing is
-  # rendered, the operator projects nothing and passes no bound, and the adapters keep their chart default (mode Warn, no
-  # caps). Set them per cluster in the cluster values, never as a chart default.
+  # Node read guard of the adapters of this cluster (octo-construction-kit-engine RuntimeReadGuard, judged by the
+  # mesh adapter's node reads GetRtEntitiesByType@1, GetQueryById@1 and, per origin, GetAssociationTargets@1). All three
+  # are empty by default: nothing is rendered, the operator projects nothing and passes no bound, and the adapters keep
+  # their chart default (mode Warn, no limits). Set them per cluster in the cluster values, never as a chart default.
   # runtimeReadGuardMode: Off, Warn or Enforce as a string, rendered as OPERATOR__RUNTIMEREADGUARDMODE. The operator
   # projects it into each workload's Helm values as `runtimeReadGuard.mode` (lowest layer) and passes it as the lower
   # bound `--set runtimeReadGuard.minimumMode` to the octo-mesh-adapter and octo-eda-adapter charts: a per-adapter
@@ -213,10 +213,14 @@ operator:
   # rendered release does not run Enforce (chart versions that do not read runtimeReadGuard.minimumMode yet); such an
   # adapter keeps its running revision. Release those charts first.
   runtimeReadGuardMode: ""
-  # runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake: the node read cap (take of a read without take /
-  # largest take of a node read), rendered as OPERATOR__RUNTIMEREADGUARDDEFAULTTAKE / ...MAXRESULTTAKE and projected
-  # into each workload as `runtimeReadGuard.defaultTake` / `runtimeReadGuard.maxResultTake` (lowest layer: a per-adapter
-  # ValueOverride may still set other caps). A whole number from 1 to 2147483647; anything else fails the render.
+  # runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake: the limits of node reads (most entities a read without
+  # take may match / largest take of a node read and most entities of an aggregation). In Enforce a read without take
+  # is complete up to the limit and fails above it (RUNTIME_READ_LIMIT_EXCEEDED); it is never cut. In Warn they are
+  # planned limits and change no result; the adapters log which reads would fail or be refused. Adapters without this
+  # rule cut results as soon as a limit is set, also in Warn: set them only when every mesh and EDA adapter of the
+  # cluster has it. Rendered as OPERATOR__RUNTIMEREADGUARDDEFAULTTAKE / ...MAXRESULTTAKE and projected into each
+  # workload as `runtimeReadGuard.defaultTake` / `runtimeReadGuard.maxResultTake` (lowest layer: a per-adapter
+  # ValueOverride may still set other limits). A whole number from 1 to 2147483647; anything else fails the render.
   # Setting or changing any of the three changes the desired state of every workload, so each redeploys once. Needs an
   # operator that reads them; an older operator ignores them.
   runtimeReadGuardDefaultTake: ""
