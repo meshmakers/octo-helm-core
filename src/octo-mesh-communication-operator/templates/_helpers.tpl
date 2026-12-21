@@ -458,7 +458,7 @@ true
 
 {{- define "octo-mesh-operator.read-guard-take" -}}
 {{- /*
-A node read cap of the operator (operator.runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake) as a
+A node read limit of the operator (operator.runtimeReadGuardDefaultTake / runtimeReadGuardMaxResultTake) as a
 whole number from 1 to 2147483647, else the render fails (a boolean, a list, a fraction, 0, a negative number, text).
 Called with (list key value); outputs the integer.
 */ -}}

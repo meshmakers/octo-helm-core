@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed (AB#11347)
+- **octo-mesh-communication-operator: the read guard values say "limits", not "caps".** The comments of
+  `operator.runtimeReadGuardDefaultTake` / `runtimeReadGuardMaxResultTake` (values.yaml, README, templates) describe the
+  rule of the adapters with AB#11347: a node read without `take` is complete or fails, it is never cut; in `Warn` the
+  values are planned limits; set them only when every mesh and EDA adapter of the cluster has the rule, because older
+  adapters cut. Text only: the chart renders the same manifests.
+
 ### Added (AB#10774, security)
 - **`services.communication.workloadAllowList.clusterSecretTenantImages`** (empty by default) in the octo-mesh and the
   communication operator chart: entries `{tenantId, repository}` name, per tenant, the one image repository its
