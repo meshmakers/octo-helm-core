@@ -54,7 +54,11 @@ persistence:
   # Keep the PVC when the release is uninstalled.
   keep: true
 
-# Run in the node's network namespace (e.g. an app that talks to devices in the local network).
+# Run in the node's network namespace (e.g. an app that talks to devices in the local network). With hostNetwork the
+# Deployment uses the Recreate strategy: the pod binds its ports on the node itself, and a RollingUpdate would start
+# the new pod while the old one still holds them (on a single-node edge cluster it never gets ready and the upgrade
+# rolls back). An upgrade therefore stops the old pod first; the app is down until the new pod is ready. Keep
+# replicaCount at 1 per node: two hostNetwork pods on one node clash on their ports whatever the strategy.
 hostNetwork: false
 
 # Validates the new config before the Deployment is touched: a pre-install/pre-upgrade hook Job runs

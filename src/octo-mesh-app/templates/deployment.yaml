@@ -38,7 +38,9 @@ metadata:
 spec:
   replicas: {{ .Values.replicaCount }}
   strategy:
-    {{- if .Values.persistence.enabled }}
+    {{- /* Recreate when two pods must never run at once: a ReadWriteOnce volume (persistence) or ports bound on the
+           node itself (hostNetwork; a RollingUpdate's new pod would clash with the old one on a single node). */}}
+    {{- if or .Values.persistence.enabled .Values.hostNetwork }}
     type: Recreate
     {{- else }}
     type: RollingUpdate
