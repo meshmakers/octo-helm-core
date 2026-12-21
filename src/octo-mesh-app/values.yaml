@@ -57,13 +57,17 @@ persistence:
 # Run in the node's network namespace (e.g. an app that talks to devices in the local network).
 hostNetwork: false
 
-# Validates the rendered config before the app starts: an init container that runs validator.command with the
-# config directory mounted. A failing validator keeps the pod from becoming ready, the rollout fails and Helm rolls
-# back to the previous release (the operator deploys with --atomic).
+# Validates the new config before the Deployment is touched: a pre-install/pre-upgrade hook Job runs
+# validator.command with the new config directory and the secret files mounted. A failing Job aborts the install or
+# upgrade, so the running pod keeps running untouched (also with persistence, where the strategy is Recreate); the
+# failed Job stays for diagnosis until the next deploy. The same command also runs as an init container of the app pod
+# as a second safety net.
 validator:
   enabled: false
   image: ""
   command: []
+  # Deadline of the validator hook Job.
+  timeoutSeconds: 120
 
 ports: []
 #  - name: http

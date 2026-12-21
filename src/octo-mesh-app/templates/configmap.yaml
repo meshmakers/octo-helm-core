@@ -9,10 +9,5 @@ metadata:
   labels:
     {{- include "octo-mesh-app.labels" . | nindent 4 }}
 data:
-  {{- if .Values.configFile.name }}
-  {{ .Values.configFile.name | quote }}: {{ .Values.configFile.content | default "" | toString | quote }}
-  {{- end }}
-  {{- range $name, $content := .Values.configFiles }}
-  {{ $name | quote }}: {{ $content | toString | quote }}
-  {{- end }}
+  {{- include "octo-mesh-app.configData" . | nindent 2 }}
 {{- end }}

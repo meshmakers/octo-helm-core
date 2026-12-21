@@ -82,3 +82,18 @@ The secretKeyRef of a secretEnv / secretFiles entry. Only the operator's envelop
 {{- define "octo-mesh-app.hasConfig" -}}
 {{- if or .Values.configFile.name .Values.configFiles }}true{{ end }}
 {{- end }}
+
+{{/* The data of the config ConfigMap: the config file and configFiles, file name: content. */}}
+{{- define "octo-mesh-app.configData" -}}
+{{- if .Values.configFile.name }}
+{{ .Values.configFile.name | quote }}: {{ .Values.configFile.content | default "" | toString | quote }}
+{{- end }}
+{{- range $name, $content := .Values.configFiles }}
+{{ $name | quote }}: {{ $content | toString | quote }}
+{{- end }}
+{{- end }}
+
+{{/* Name of the hook ConfigMap that carries the new config to the validator Job. */}}
+{{- define "octo-mesh-app.validateConfigMapName" -}}
+{{- printf "%s-validate" (include "octo-mesh-app.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}

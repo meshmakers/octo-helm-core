@@ -73,7 +73,15 @@ OUT="$(render --set hostNetwork=true)"
 check "hostNetwork is set"                            grep -q 'hostNetwork: true' <<<"$OUT"
 check "hostNetwork uses ClusterFirstWithHostNet"      grep -q 'dnsPolicy: ClusterFirstWithHostNet' <<<"$OUT"
 OUT="$(render "${CFG[@]}" --set validator.enabled=true --set validator.image=busybox:1.36 --set 'validator.command={sh,-c,test -s /etc/octo-app/settings.json}')"
-check "validator renders an init container"           grep -q 'name: validate-config' <<<"$OUT"
+check "validator renders an init container"           grep -q 'initContainers:' <<<"$OUT"
+check "validator renders a pre-upgrade hook Job"      grep -q '^kind: Job' <<<"$OUT"
+check "hook runs before install and upgrade"          grep -q 'helm.sh/hook: pre-install,pre-upgrade' <<<"$OUT"
+check "hook keeps a failed Job, drops a succeeded one" grep -q 'hook-delete-policy: before-hook-creation,hook-succeeded' <<<"$OUT"
+check "hook Job does not retry"                       grep -q 'backoffLimit: 0' <<<"$OUT"
+check "hook ConfigMap carries the new config"         grep -qF -- '-validate' <<<"$OUT"
+check "hook ConfigMap comes before the Job"           grep -q 'helm.sh/hook-weight: "-10"' <<<"$OUT"
+OUT="$(render "${CFG[@]}")"
+check "no validator, no hook Job"                     bash -c "! grep -q '^kind: Job' <<<\"\$0\"" "$OUT"
 renders_fail "validator needs image and command"      "needs validator.image and validator.command" --set validator.enabled=true
 
 exit $fail
