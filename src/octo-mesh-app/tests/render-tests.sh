@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Render tests for the generic octo-mesh-app chart: config file ConfigMap and checksum, secrets only through the
-# operator Secret (env via secretKeyRef, files as projected secret items), PVC with Recreate, hostNetwork, the
+# operator Secret (env via secretKeyRef, files as projected secret items), PVC and hostNetwork with Recreate, the
 # validator init container and the name guards. Needs only `helm` (no cluster). Run from anywhere.
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,6 +18,11 @@ renders_fail() { # renders_fail <description> <expected error text> <helm args..
 }
 REF='{"valueFrom":{"secretKeyRef":{"name":"octo-rel-secret","key":"KEY"}}}'
 secret_ref() { sed "s/KEY/$1/" <<<"$REF"; }
+# deployment_strategy <rendered manifests>: the Deployment's spec.strategy block, one line per field, spaces
+# dropped (e.g. "type:Recreate"). Plain awk so the pipeline needs nothing beyond helm.
+deployment_strategy() {
+  awk '/^---/{dep=0} /^kind: Deployment$/{dep=1} dep && /^  strategy:/{s=1; next} s && /^    /{gsub(/ /,""); print; next} {s=0}' <<<"$1"
+}
 
 # 1. Minimal: one Deployment, RollingUpdate, no ConfigMap, no PVC, no hostNetwork, no secret checksum.
 OUT="$(render)"
@@ -72,6 +77,16 @@ check "data volume is mounted"                        grep -q 'mountPath: /data'
 OUT="$(render --set hostNetwork=true)"
 check "hostNetwork is set"                            grep -q 'hostNetwork: true' <<<"$OUT"
 check "hostNetwork uses ClusterFirstWithHostNet"      grep -q 'dnsPolicy: ClusterFirstWithHostNet' <<<"$OUT"
+# AB#11614: under hostNetwork the pod binds its ports on the node itself. A RollingUpdate starts the new pod while the
+# old one still holds them, so on a single-node edge cluster the new pod never gets ready and the upgrade rolls back.
+# The strategy must be exactly Recreate (no rollingUpdate parameters), with and without persistence.
+check "hostNetwork uses exactly Recreate"             test "$(deployment_strategy "$OUT")" = "type:Recreate"
+OUT="$(render --set hostNetwork=true --set 'ports[0].name=http' --set 'ports[0].containerPort=8080' --set 'ports[0].hostPort=8080')"
+check "hostNetwork with a hostPort uses Recreate"     test "$(deployment_strategy "$OUT")" = "type:Recreate"
+OUT="$(render --set hostNetwork=true --set persistence.enabled=true)"
+check "hostNetwork with persistence uses Recreate"    test "$(deployment_strategy "$OUT")" = "type:Recreate"
+OUT="$(render --set hostNetwork=false)"
+check "no hostNetwork keeps exactly RollingUpdate"    test "$(deployment_strategy "$OUT")" = "type:RollingUpdate"
 OUT="$(render "${CFG[@]}" --set validator.enabled=true --set validator.image=busybox:1.36 --set 'validator.command={sh,-c,test -s /etc/octo-app/settings.json}')"
 check "validator renders an init container"           grep -q 'initContainers:' <<<"$OUT"
 check "validator renders a pre-upgrade hook Job"      grep -q '^kind: Job' <<<"$OUT"

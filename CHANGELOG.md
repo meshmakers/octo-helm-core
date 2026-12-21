@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed (AB#11614)
+- **octo-mesh-app: `hostNetwork: true` uses the Deployment strategy `Recreate`**, as `persistence` already did. With
+  `RollingUpdate` the new pod of a hostNetwork app started while the old one still held its ports on the node; on a
+  single-node edge cluster it never got ready and `--rollback-on-failure` rolled the upgrade back, so a config or secret
+  change never reached the app. Now the old pod stops first (the app is down until the new pod is ready). The chart has
+  no strategy value of its own, so nothing overrides it. Workloads without hostNetwork render byte-identical
+  manifests. Render tests section 5 check the exact strategy block.
+
 ### Added (AB#10378, security)
 - **New chart `octo-mesh-app`**: a generic chart for an OctoMesh Application or edge adapter deployed by the
   communication operator. `configFile.name` / `configFile.content` (filled by the communication controller from the

@@ -18,7 +18,7 @@ There are several helm charts available in this repository:
 4) octo-mesh-demo-app: This chart contains the OctoMesh demo app.
 5) octo-mesh-app: A generic chart for Applications and edge adapters the communication operator deploys: a config
    file rendered from a mesh entity (ConfigMap), secrets only from the release's operator Secret (env and files),
-   optional PVC with Recreate strategy, optional hostNetwork, a validator hook Job that refuses a bad config before
+   optional PVC and optional hostNetwork (both with Recreate strategy), a validator hook Job that refuses a bad config before
    the running pod is touched, and a restart on config
    or secret change. Values and their contract: `src/octo-mesh-app/values.yaml`.
 

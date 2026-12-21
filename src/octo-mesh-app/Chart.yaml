@@ -3,8 +3,8 @@ name: octo-mesh-app
 description: >-
   Generic chart for an OctoMesh Application or edge adapter deployed by the communication operator: a config file
   rendered by the communication controller from a mesh entity (ConfigMap), secrets only from the release's operator
-  Secret (env via secretKeyRef, files as projected secret volume items), optional PVC with Recreate strategy, optional
-  hostNetwork, an optional validator init container, and restart on config or secret change (checksum annotations).
+  Secret (env via secretKeyRef, files as projected secret volume items), optional PVC and optional hostNetwork (both with
+  Recreate strategy), an optional validator init container, and restart on config or secret change (checksum annotations).
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
