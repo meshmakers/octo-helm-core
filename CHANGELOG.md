@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added (AB#10378, security)
+- **New chart `octo-mesh-app`**: a generic chart for an OctoMesh Application or edge adapter deployed by the
+  communication operator. `configFile.name` / `configFile.content` (filled by the communication controller from the
+  workload's config entity) and `configFiles` go into a ConfigMap mounted read-only at `configMountPath`, with a
+  `checksum/config` pod annotation; `secretEnv.<NAME>` and `secretFiles.<name>` accept only the operator's
+  `valueFrom.secretKeyRef` envelope (a plain value fails the render) and become env `secretKeyRef`s and projected
+  secret volume items (mode 0400, `secretFilesMountPath`); `octoSecretsChecksum` (the operator's salted HMAC) becomes
+  `checksum/secrets`. Optional `persistence` (PVC, kept on uninstall, Deployment strategy `Recreate`), `hostNetwork`
+  (with `ClusterFirstWithHostNet`) and a `validator`: a pre-install/pre-upgrade hook Job that checks the new config
+  before the Deployment is touched (a failing Job aborts the upgrade, the running pod stays untouched, also with
+  `Recreate`), plus the same check as an init container.
+  Render tests `src/octo-mesh-app/tests/render-tests.sh`, run by the pipeline; packaged and published like the other
+  charts.
+- **octo-mesh-communication-operator:** the operator role grants named verbs on `persistentvolumeclaims` (both scopes)
+  for the PVC of `octo-mesh-app`, and `get/list/watch/create/update/patch/delete` on `batch/jobs` for its validator hook Job (Helm 4 applies server-side, a PATCH). No right on namespaces: the operator deploys into the site namespace and never
+  creates one (decided by Odin 2026-12-21). Render tests section 37.
+
 ### Changed (AB#11347)
 - **octo-mesh-communication-operator: the read guard values say "limits", not "caps".** The comments of
   `operator.runtimeReadGuardDefaultTake` / `runtimeReadGuardMaxResultTake` (values.yaml, README, templates) describe the

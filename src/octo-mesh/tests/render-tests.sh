@@ -1524,6 +1524,12 @@ for rbac_scope in cluster namespace; do
     test "$(verbs_on $role_kind serviceaccounts)" = "get list watch create update patch delete"
   check "operator account ($rbac_scope): the role names no users or groups" \
     test "$(verbs_on $role_kind secrets)|$(verbs_on $role_kind users)|$(verbs_on $role_kind groups)" = "*||"
+  check "operator PVCs ($rbac_scope): named verbs on persistentvolumeclaims for the octo-mesh-app chart" \
+    test "$(verbs_on $role_kind persistentvolumeclaims)" = "get list watch create update patch delete"
+  check "operator jobs ($rbac_scope): named verbs on jobs for the octo-mesh-app validator hook" \
+    test "$(verbs_on $role_kind jobs)" = "get list watch create update patch delete"
+  check "operator PVCs ($rbac_scope): no right on namespaces" \
+    test -z "$(verbs_on $role_kind namespaces)"
 done
 OUT="$(op --namespace octo --set fullnameOverride=edge-operator)"
 check "operator account: fullnameOverride names account, pod and binding alike" \

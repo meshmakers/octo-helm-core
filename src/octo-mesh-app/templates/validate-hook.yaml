@@ -1,0 +1,109 @@
+{{- /*
+Validates the NEW config before helm touches the Deployment: a pre-install/pre-upgrade hook Job runs validator.command
+with the new config (from a hook ConfigMap) and the secret files mounted. A failing Job aborts the install or upgrade,
+so the running pod is never stopped for a config the app cannot start with (also with persistence, where the strategy
+is Recreate). The failed Job is kept for diagnosis until the next hook run; a succeeded one is deleted.
+*/ -}}
+{{- if .Values.validator.enabled }}
+{{- if not (and .Values.validator.image .Values.validator.command) }}
+{{- fail "validator.enabled needs validator.image and validator.command" }}
+{{- end }}
+{{- $hasConfig := include "octo-mesh-app.hasConfig" . }}
+{{- if $hasConfig }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "octo-mesh-app.validateConfigMapName" . }}
+  labels:
+    {{- include "octo-mesh-app.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  {{- include "octo-mesh-app.configData" . | nindent 2 }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-validate" (include "octo-mesh-app.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "octo-mesh-app.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.validator.timeoutSeconds | int }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "octo-mesh-app.name" . }}-validate
+        app.kubernetes.io/instance: {{ .Release.Name }}-validate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: validate-config
+          image: {{ .Values.validator.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            {{- toYaml .Values.validator.command | nindent 12 }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or $hasConfig .Values.secretFiles }}
+          volumeMounts:
+            {{- if $hasConfig }}
+            - name: config
+              mountPath: {{ .Values.configMountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.secretFiles }}
+            - name: secret-files
+              mountPath: {{ .Values.secretFilesMountPath }}
+              readOnly: true
+            {{- end }}
+          {{- end }}
+      {{- if or $hasConfig .Values.secretFiles }}
+      volumes:
+        {{- if $hasConfig }}
+        - name: config
+          configMap:
+            name: {{ include "octo-mesh-app.validateConfigMapName" . }}
+        {{- end }}
+        {{- if .Values.secretFiles }}
+        - name: secret-files
+          projected:
+            defaultMode: 0400
+            sources:
+              {{- range $name, $entry := .Values.secretFiles }}
+              {{- $ref := include "octo-mesh-app.secretKeyRef" (list (printf "secretFiles.%s" $name) $entry) | fromYaml }}
+              - secret:
+                  name: {{ $ref.name | quote }}
+                  items:
+                    - key: {{ $ref.key | quote }}
+                      path: {{ $name | quote }}
+              {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
