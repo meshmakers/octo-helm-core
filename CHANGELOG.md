@@ -16,7 +16,7 @@
   Render tests `src/octo-mesh-app/tests/render-tests.sh`, run by the pipeline; packaged and published like the other
   charts.
 - **octo-mesh-communication-operator:** the operator role grants named verbs on `persistentvolumeclaims` (both scopes)
-  for the PVC of `octo-mesh-app`, and `get/list/watch/create/delete` on `batch/jobs` for its validator hook Job. No right on namespaces: the operator deploys into the site namespace and never
+  for the PVC of `octo-mesh-app`, and `get/list/watch/create/update/patch/delete` on `batch/jobs` for its validator hook Job (Helm 4 applies server-side, a PATCH). No right on namespaces: the operator deploys into the site namespace and never
   creates one (decided by Odin 2026-12-21). Render tests section 37.
 
 ### Changed (AB#11347)

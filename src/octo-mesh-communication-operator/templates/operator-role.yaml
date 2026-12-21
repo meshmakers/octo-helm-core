@@ -72,7 +72,8 @@ rules:
   - patch
   - delete
 # The generic octo-mesh-app chart validates a new config in a pre-install/pre-upgrade hook Job before the Deployment
-# is touched (validator.enabled); helm creates, watches and deletes it. Named verbs; namespaced only.
+# is touched (validator.enabled); helm applies (Helm 4 server-side apply: an HTTP PATCH, so `patch` is needed even to
+# create it), watches and deletes it. Named verbs; namespaced only.
 - apiGroups:
   - batch
   resources:
@@ -82,6 +83,8 @@ rules:
   - list
   - watch
   - create
+  - update
+  - patch
   - delete
 # Helm-managed adapter / application charts render an Ingress when
 # `.Values.ingress.enabled` is set, so the operator needs to own them in
