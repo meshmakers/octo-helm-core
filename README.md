@@ -334,9 +334,17 @@ rebuilt at the same time across all replicas; unset, the service uses `1`. `0` b
 is the only value that also stops a job a system administrator started for one tenant (octo-bot-services AB#9301):
 `window.enabled: false` does not.
 
-- **It needs a rollout.** The variable reaches bot-services only at its start, so the stop works once the bot pod has
-  restarted with it (`helm upgrade` or the octo-mesh CD of the cluster). Changing only the values file stops nothing.
-  Check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0`.
+To stop the index upgrade of a cluster:
+
+1. Set `services.bot.indexUpgrade.maxConcurrent: 0` in the values file of the cluster.
+2. Roll out bot-services (`helm upgrade` or the octo-mesh CD of the cluster). The variable reaches bot-services only at
+   its start, so changing only the values file stops nothing.
+3. After the rollout, check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0` and that
+   its pod has restarted. Without the variable the stop is not set: the chart does not refuse every key at a wrong level
+   (for example `services.indexUpgrade`).
+
+What happens then:
+
 - **A running job** builds no further collection. It sees the stop only between two collections. When its current
   collection ends within the shutdown timeout of bot-services (Hangfire's default, a matter of seconds), the run is
   recorded as `Interrupted` and the requeued job ends `Deferred` without a build. Otherwise bot-services stops without
