@@ -247,6 +247,11 @@ validated once per render by "octo-mesh.bot-index-upgrade-validate", so this onl
 - name: OCTO_INDEXUPGRADE__WINDOW__MAXDURATION
   value: {{ $window.maxDuration | quote }}
 {{- end }}
+{{- /* AB#11695: 0 is the emergency stop, so test for null, never for empty; int64 because a values file delivers a float64 */}}
+{{- if not (kindIs "invalid" $iu.maxConcurrent) }}
+- name: OCTO_INDEXUPGRADE__MAXCONCURRENT
+  value: {{ $iu.maxConcurrent | int64 | quote }}
+{{- end }}
 {{- end }}
 
 {{/*
@@ -274,16 +279,26 @@ nothing.
 {{- $iu := .Values.services.bot.indexUpgrade }}
 {{- if not (kindIs "invalid" $iu) }}
 {{- if not (kindIs "map" $iu) }}
-{{- fail (printf "services.bot.indexUpgrade must be a map (schedule, window), got '%v'" $iu) }}
+{{- fail (printf "services.bot.indexUpgrade must be a map (schedule, window, maxConcurrent), got '%v'" $iu) }}
 {{- end }}
 {{- range $k, $_ := $iu }}
-{{- if not (has $k (list "schedule" "window")) }}
-{{- fail (printf "services.bot.indexUpgrade.%s is not a known value (schedule, window)" $k) }}
+{{- if not (has $k (list "schedule" "window" "maxConcurrent")) }}
+{{- fail (printf "services.bot.indexUpgrade.%s is not a known value (schedule, window, maxConcurrent)" $k) }}
 {{- end }}
 {{- end }}
 {{- $schedule := $iu.schedule }}
 {{- if and (not (kindIs "invalid" $schedule)) (not (and (kindIs "string" $schedule) (has $schedule (list "Immediate" "Window")))) }}
 {{- fail (printf "services.bot.indexUpgrade.schedule must be Immediate or Window, got '%v'" $schedule) }}
+{{- end }}
+{{- $maxConcurrent := $iu.maxConcurrent }}
+{{- if not (kindIs "invalid" $maxConcurrent) }}
+{{- /* AB#11695: a number (float64 from a values file, int64 from --set), whole, within the int of the service. Text is
+   refused, also "0": float64 and int64 turn text into 0, which would switch the upgrade off, so the kind decides */}}
+{{- $isNumber := or (kindIs "float64" $maxConcurrent) (kindIs "int64" $maxConcurrent) (kindIs "int" $maxConcurrent) }}
+{{- $number := float64 $maxConcurrent }}
+{{- if or (not $isNumber) (ne $number (floor $number)) (lt $number 0.0) (gt $number 2147483647.0) }}
+{{- fail (printf "services.bot.indexUpgrade.maxConcurrent must be a whole number from 0 to 2147483647 (not quoted), got '%v'" $maxConcurrent) }}
+{{- end }}
 {{- end }}
 {{- $window := $iu.window }}
 {{- if not (kindIs "invalid" $window) }}

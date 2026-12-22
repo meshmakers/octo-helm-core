@@ -4,7 +4,7 @@
 # /metrics never routed through an ingress (AB#5868), removed identity license keys (AB#6726), user-token tenant gate mode (AB#6834), operator.forceClassicWatch (AB#6901),
 # removed files migration settings (AB#7033), identity SecretManagement enforcement and Data Protection key encryption (AB#8093), identity admin role migration (AB#8165), CK method idempotency fingerprint key (AB#8280),
 # REST deprecation wave dates (AB#8415), identity password methods switch (AB#8603), tenant-database prefix (AB#8797),
-# identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319),
+# identity tenant authorization modes (AB#9017), tenant generation check mode (AB#9027), stream-data read gate mode (AB#9295), bot index upgrade schedule (AB#9319) and limit (AB#11695),
 # adapter pool hub mode (AB#9309), GraphQL mutation scope gate (AB#9310),
 # runtime query time limit (AB#8897), operator LLM gateway default (AB#8452), operator workload allow-list (AB#10274 C),
 # studio Azure DevOps base URL (AB#10170), studio assistant mode (AB#9576),
@@ -614,11 +614,48 @@ renders_fail "zero window.maxDuration fails the render"   "services.bot.indexUpg
 # Validated once per render, also when bot is not deployed; misspelled, unknown and misplaced keys fail.
 renders_fail "invalid value fails also with bot deploy=false" "services.bot.indexUpgrade.schedule must be Immediate or Window, got 'Bogus'" render --set services.bot.deploy=false --set services.bot.indexUpgrade.schedule=Bogus
 renders_fail "miscased indexupgrade key fails the render" "services.bot.indexupgrade is not a known value: did you mean services.bot.indexUpgrade?" render --set services.bot.indexupgrade.schedule=Immediate
-renders_fail "unknown key under indexUpgrade fails"       "services.bot.indexUpgrade.scedule is not a known value (schedule, window)" render --set services.bot.indexUpgrade.scedule=Immediate
+renders_fail "unknown key under indexUpgrade fails"       "services.bot.indexUpgrade.scedule is not a known value (schedule, window, maxConcurrent)" render --set services.bot.indexUpgrade.scedule=Immediate
 renders_fail "unknown key under window fails"             "services.bot.indexUpgrade.window.enable is not a known value (enabled, cron, maxDuration)" render --set services.bot.indexUpgrade.window.enable=true
 renders_fail "indexUpgrade on another service fails"      "services.identity.indexUpgrade is not supported: only services.bot runs the index upgrade" render --set services.identity.indexUpgrade.schedule=Immediate
-renders_fail "non-map indexUpgrade fails the render"      "services.bot.indexUpgrade must be a map (schedule, window), got 'Immediate'" render --set services.bot.indexUpgrade=Immediate
+renders_fail "non-map indexUpgrade fails the render"      "services.bot.indexUpgrade must be a map (schedule, window, maxConcurrent), got 'Immediate'" render --set services.bot.indexUpgrade=Immediate
 renders_fail "non-map window fails the render"            "services.bot.indexUpgrade.window must be a map (enabled, cron, maxDuration), got 'true'" render --set services.bot.indexUpgrade.window=true
+# 24a. AB#11695: services.bot.indexUpgrade.maxConcurrent, the emergency stop (0). A values file delivers a float64, --set an
+# int64; 0 is empty for helm (`with`, `default`, `if`) and must be rendered all the same.
+IUV="$(mktemp)"
+iufile() { printf 'services:\n  bot:\n    indexUpgrade:\n      maxConcurrent: %s\n' "$1" > "$IUV"; render -f "$IUV"; }
+MC=services.bot.indexUpgrade.maxConcurrent
+MCMSG="$MC must be a whole number from 0 to 2147483647 (not quoted), got"
+for v in 0 1 3 2147483647; do
+OUT="$(render --set $MC=$v)"
+check "maxConcurrent=$v (--set) renders exactly __MAXCONCURRENT \"$v\"" test "$(grep -c 'OCTO_INDEXUPGRADE' <<<"$OUT") $(iu MAXCONCURRENT)" = "1 value: \"$v\""
+OUT="$(iufile $v)"
+check "maxConcurrent: $v (values file) renders exactly __MAXCONCURRENT \"$v\"" test "$(grep -c 'OCTO_INDEXUPGRADE' <<<"$OUT") $(iu MAXCONCURRENT)" = "1 value: \"$v\""
+done
+OUT="$(iufile 0)"
+check "maxConcurrent: 0 adds only its two lines to the rendered chart" test "$(tr -d '\r' <<<"$OUT" | awk '/name: OCTO_INDEXUPGRADE__MAXCONCURRENT$/ {skip=1; next} skip {skip=0; next} {print}')" = "$(tr -d '\r' <<<"$BASE")"
+check "maxConcurrent is rendered in the bot Deployment only" test "$(tr -d '\r' <<<"$OUT" | awk 'BEGIN{RS="\n---\n"} /OCTO_INDEXUPGRADE__MAXCONCURRENT/' | grep -E '^kind:|^  name:' | tr '\n' ' ')" = 'kind: Deployment   name: t-bot-services '
+OUT="$(iufile null)"
+check "maxConcurrent: null renders the same chart as unset" test "$(tr -d '\r' <<<"$OUT")" = "$(tr -d '\r' <<<"$BASE")"
+OUT="$(render --set services.bot.indexUpgrade.schedule=Immediate --set services.bot.indexUpgrade.window.enabled=false --set $MC=0)"
+check "maxConcurrent=0 renders next to schedule and window" test "$(grep -c 'OCTO_INDEXUPGRADE' <<<"$OUT") $(iu SCHEDULE) $(iu WINDOW__ENABLED) $(iu MAXCONCURRENT)" = '3 value: "Immediate" value: "false" value: "0"'
+renders_fail "maxConcurrent=-1 (--set) fails the render"  "$MCMSG '-1'" render --set $MC=-1
+renders_fail "maxConcurrent: -1 (values file) fails"      "$MCMSG '-1'" iufile -1
+renders_fail "maxConcurrent: -0.5 (values file) fails"    "$MCMSG '-0.5'" iufile -0.5
+renders_fail "maxConcurrent: 0.5 (values file) fails, not cut to 0" "$MCMSG '0.5'" iufile 0.5
+renders_fail "maxConcurrent=1.5 (--set) fails the render" "$MCMSG '1.5'" render --set $MC=1.5
+renders_fail "maxConcurrent above int32 fails (--set)"    "$MCMSG '2147483648'" render --set $MC=2147483648
+renders_fail "maxConcurrent above int32 fails (values file)" "$MCMSG '" iufile 2147483648
+renders_fail "text maxConcurrent fails the render"        "$MCMSG 'none'" render --set $MC=none
+renders_fail "quoted \"0\" maxConcurrent fails (--set-string)" "$MCMSG '0'" render --set-string $MC=0
+renders_fail "quoted \"0\" maxConcurrent fails (values file)" "$MCMSG '0'" iufile '"0"'
+renders_fail "empty maxConcurrent fails the render"       "$MCMSG ''" render --set-string $MC=
+renders_fail "boolean maxConcurrent fails the render"     "$MCMSG 'false'" render --set $MC=false
+renders_fail "maxConcurrent as a list fails the render"   "$MCMSG '[0]'" iufile '[0]'
+renders_fail "maxConcurrent as an empty map fails"        "$MCMSG 'map[]'" iufile '{}'
+renders_fail "invalid maxConcurrent fails also with bot deploy=false" "$MCMSG '-1'" render --set services.bot.deploy=false --set $MC=-1
+renders_fail "miscased maxconcurrent key fails the render" "services.bot.indexUpgrade.maxconcurrent is not a known value (schedule, window, maxConcurrent)" render --set services.bot.indexUpgrade.maxconcurrent=0
+renders_fail "maxConcurrent under window fails the render" "services.bot.indexUpgrade.window.maxConcurrent is not a known value (enabled, cron, maxDuration)" render --set services.bot.indexUpgrade.window.maxConcurrent=0
+rm -f "$IUV"
 # 25. AB#9309 (AB#9199): /adapterPoolHub gate mode, communication controller only, chart default LogOnly (= code default)
 P=OCTO_ADAPTERPOOLHUBAUTHORIZATION__MODE
 pmode() { grep -A1 "name: $P" <<<"$(dep communication-controller-services)" | grep -o 'value: "[A-Za-z]*"' | tr '\n' ' '; }

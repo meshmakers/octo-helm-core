@@ -890,6 +890,10 @@ services:
         cron: null
         # how long the window stays open, a .NET TimeSpan string such as "04:00:00" or "1.00:00:00"
         maxDuration: null
+      # Tenants rebuilt at the same time across all replicas: a whole number from 0, not quoted (AB#11695); unset = 1.
+      # 0 builds nothing and is the emergency stop: it also stops a job a system administrator started, which
+      # window.enabled: false does not. It takes effect only when the bot pod restarts with it (README.md).
+      maxConcurrent: null
 
   communication:
     # Public URI of service
