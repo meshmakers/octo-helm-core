@@ -337,11 +337,13 @@ is the only value that also stops a job a system administrator started for one t
   restarted with it (`helm upgrade` or the octo-mesh CD of the cluster). Changing only the values file stops nothing.
   Check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0`: the chart does not notice the
   key at a wrong level, for example `services.bot.maxConcurrent`.
-- **A running job** builds no further collection. When its current collection ends within the grace period of the pod
-  (Kubernetes default 30 s), the run is recorded as `Interrupted` and the requeued job ends `Deferred` without a build.
-  Otherwise the pod is killed: the run still shows `Running` for about 5 minutes, until Hangfire requeues the job, and
-  then ends `Deferred`. An index build already sent to MongoDB may go on there (up to about 14 minutes for a very large
-  collection).
+- **A running job** builds no further collection. It sees the stop only between two collections. When its current
+  collection ends within the shutdown timeout of bot-services (Hangfire's default, a matter of seconds), the run is
+  recorded as `Interrupted` and the requeued job ends `Deferred` without a build. Otherwise bot-services stops without
+  waiting for it: the run still shows `Running` until Hangfire requeues the job some minutes later, and then ends
+  `Deferred` without a build. `Running` shortly after the rollout is therefore no sign that the stop failed. A longer
+  `terminationGracePeriodSeconds` does not change this. An index build already sent to MongoDB may go on there (up to
+  about 14 minutes for a very large collection).
 - **Queued jobs** end `Deferred` without a build after the restart, and a new manual start is refused.
 - **To go on**, remove the value (or set `1` or more) and roll out again. A later window, sweep or manual start
   completes the tenants; no index is dropped before its replacement exists.
