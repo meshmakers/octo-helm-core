@@ -259,18 +259,21 @@ AB#9319: validates services.bot.indexUpgrade once per render, also when bot is n
 AB#9027/AB#9295. A set value the service could not use fails the render with the key in the message; so do a
 misspelled key (a key under services.bot containing "indexupgrade" in any casing that is not exactly indexUpgrade, or
 an unknown key under indexUpgrade or indexUpgrade.window), indexUpgrade or window that is not a map, and indexUpgrade
-on any other service, where it would be ignored silently. AB#11695: indexUpgrade at the
-values root and maxConcurrent directly under services.bot (in any casing) fail too, so that an emergency stop one level
-off is not ignored silently. Called from deployment.yaml with the chart root; renders nothing.
+on any other service, where it would be ignored silently. AB#11695: indexUpgrade at the values root or as a sibling of
+bot, and maxConcurrent at the values root or directly under bot, fail too (any casing, also of bot), so that an emergency
+stop one level off is not ignored silently. Called from deployment.yaml with the chart root; renders nothing.
 */}}
 {{- define "octo-mesh.bot-index-upgrade-validate" -}}
 {{- $misplaced := "%s is not a known value: the index upgrade is set at services.bot.indexUpgrade (schedule, window, maxConcurrent)" }}
 {{- range $k, $v := .Values }}
-{{- if and (eq (lower $k) "indexupgrade") (not (kindIs "invalid" $v)) }}
+{{- if and (has (lower $k) (list "indexupgrade" "maxconcurrent")) (not (kindIs "invalid" $v)) }}
 {{- fail (printf $misplaced $k) }}
 {{- end }}
 {{- end }}
 {{- range $name, $svc := .Values.services }}
+{{- if and (eq (lower $name) "indexupgrade") (not (kindIs "invalid" $svc)) }}
+{{- fail (printf $misplaced (printf "services.%s" $name)) }}
+{{- end }}
 {{- range $k, $v := ($svc | default dict) }}
 {{- if contains "indexupgrade" (lower $k) }}
 {{- if ne $name "bot" }}
@@ -280,8 +283,8 @@ off is not ignored silently. Called from deployment.yaml with the chart root; re
 {{- else if ne $k "indexUpgrade" }}
 {{- fail (printf "services.bot.%s is not a known value: did you mean services.bot.indexUpgrade?" $k) }}
 {{- end }}
-{{- else if and (eq $name "bot") (eq (lower $k) "maxconcurrent") (not (kindIs "invalid" $v)) }}
-{{- fail (printf $misplaced (printf "services.bot.%s" $k)) }}
+{{- else if and (eq (lower $name) "bot") (eq (lower $k) "maxconcurrent") (not (kindIs "invalid" $v)) }}
+{{- fail (printf $misplaced (printf "services.%s.%s" $name $k)) }}
 {{- end }}
 {{- end }}
 {{- end }}

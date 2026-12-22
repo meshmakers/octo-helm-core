@@ -8,10 +8,10 @@
   upgrade after the rollout of bot-services, also a job a system administrator started while the window is off
   (octo-bot-services AB#9301). Until now the chart refused the key. A negative number, a fraction, text (also a quoted
   `"0"`) and a number above 2147483647 fail the render with the key in the message. **New refusals:**
-  `services.bot.maxConcurrent` and `indexUpgrade` at the values root (any casing) fail the render instead of being
-  ignored, so a values file with such a stray key, which rendered before, now stops the deployment. Without these keys
-  the chart renders the same manifests as before. **Release order:** this chart before any cluster values set the key,
-  since an older chart fails the render on it. Render tests section 24a.
+  `services.bot.maxConcurrent`, `services.indexUpgrade`, and `indexUpgrade` or `maxConcurrent` at the values root (any
+  casing) fail the render instead of being ignored, so a values file with such a stray key, which rendered before, now
+  stops the deployment. Without these keys the chart renders the same manifests as before. **Release order:** this chart
+  before any cluster values set the key, since an older chart fails the render on it. Render tests section 24a.
 
 ### Fixed (AB#11614)
 - **octo-mesh-app: `hostNetwork: true` uses the Deployment strategy `Recreate`**, as `persistence` already did. With

@@ -326,8 +326,9 @@ digits, so it stays below the .NET TimeSpan maximum), and a `maxConcurrent` that
 string; bot-services (Hangfire) validates the cron expression at start, and with an invalid one no window opens. The
 values are checked once per render, also with `services.bot.deploy: false`; a misspelled or unknown key (for example
 `services.bot.indexupgrade` or `window.enable`), an `indexUpgrade` or `window` that is no map, and `indexUpgrade` on any
-other service fail the render as well, instead of being ignored. So does the emergency stop one level off:
-`services.bot.maxConcurrent` and `indexUpgrade` at the root of the values.
+other service fail the render as well, instead of being ignored. So does the emergency stop one level off, in
+any casing: `services.bot.maxConcurrent`, `services.indexUpgrade`, and `indexUpgrade` or `maxConcurrent` at the root of
+the values.
 
 **Emergency stop: `services.bot.indexUpgrade.maxConcurrent: 0`** (AB#11695). `maxConcurrent` is the number of tenants
 rebuilt at the same time across all replicas; unset, the service uses `1`. `0` builds nothing, whatever the schedule. It
@@ -340,8 +341,7 @@ To stop the index upgrade of a cluster:
 2. Roll out bot-services (`helm upgrade` or the octo-mesh CD of the cluster). The variable reaches bot-services only at
    its start, so changing only the values file stops nothing.
 3. After the rollout, check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0` and that
-   its pod has restarted. Without the variable the stop is not set: the chart does not refuse every key at a wrong level
-   (for example `services.indexUpgrade`).
+   its pod has restarted. Without the variable the stop is not set.
 
 What happens then:
 

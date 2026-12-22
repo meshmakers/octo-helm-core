@@ -660,6 +660,13 @@ MISPLACED="is not a known value: the index upgrade is set at services.bot.indexU
 renders_fail "maxConcurrent directly under bot fails"     "services.bot.maxConcurrent $MISPLACED" render --set services.bot.maxConcurrent=0
 renders_fail "miscased maxconcurrent directly under bot fails" "services.bot.maxconcurrent $MISPLACED" render --set services.bot.maxconcurrent=0
 renders_fail "indexUpgrade at the values root fails"      "indexUpgrade $MISPLACED" render --set indexUpgrade.maxConcurrent=0
+renders_fail "miscased indexupgrade at the values root fails" "indexupgrade $MISPLACED" render --set indexupgrade.maxConcurrent=0
+renders_fail "maxConcurrent at the values root fails"     "maxConcurrent $MISPLACED" render --set maxConcurrent=0
+renders_fail "miscased maxconcurrent at the values root fails" "maxconcurrent $MISPLACED" render --set maxconcurrent=0
+renders_fail "indexUpgrade as a sibling of bot fails"     "services.indexUpgrade $MISPLACED" render --set services.indexUpgrade.maxConcurrent=0
+renders_fail "miscased indexupgrade as a sibling of bot fails" "services.indexupgrade $MISPLACED" render --set services.indexupgrade.maxConcurrent=0
+renders_fail "maxConcurrent under a miscased bot fails"   "services.Bot.maxConcurrent $MISPLACED" render --set services.Bot.maxConcurrent=0
+renders_fail "indexUpgrade under a miscased bot fails"    "services.Bot.indexUpgrade is not supported: only services.bot runs the index upgrade" render --set services.Bot.indexUpgrade.maxConcurrent=0
 renders_fail "maxConcurrent below indexUpgrade of another service fails" "services.identity.indexUpgrade is not supported: only services.bot runs the index upgrade" render --set services.identity.indexUpgrade.maxConcurrent=0
 OUT="$(render --set services.identity.maxConcurrent=5 --set services.bot.maxConcurrentUploads=5)"
 check "a maxConcurrent of another service and longer key names stay allowed" test "$(tr -d '\r' <<<"$OUT")" = "$(tr -d '\r' <<<"$BASE")"
