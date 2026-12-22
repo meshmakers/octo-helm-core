@@ -326,7 +326,8 @@ digits, so it stays below the .NET TimeSpan maximum), and a `maxConcurrent` that
 string; bot-services (Hangfire) validates the cron expression at start, and with an invalid one no window opens. The
 values are checked once per render, also with `services.bot.deploy: false`; a misspelled or unknown key (for example
 `services.bot.indexupgrade` or `window.enable`), an `indexUpgrade` or `window` that is no map, and `indexUpgrade` on any
-other service fail the render as well, instead of being ignored.
+other service fail the render as well, instead of being ignored. So does the emergency stop one level off:
+`services.bot.maxConcurrent` and `indexUpgrade` at the root of the values.
 
 **Emergency stop: `services.bot.indexUpgrade.maxConcurrent: 0`** (AB#11695). `maxConcurrent` is the number of tenants
 rebuilt at the same time across all replicas; unset, the service uses `1`. `0` builds nothing, whatever the schedule. It
@@ -335,8 +336,7 @@ is the only value that also stops a job a system administrator started for one t
 
 - **It needs a rollout.** The variable reaches bot-services only at its start, so the stop works once the bot pod has
   restarted with it (`helm upgrade` or the octo-mesh CD of the cluster). Changing only the values file stops nothing.
-  Check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0`: the chart does not notice the
-  key at a wrong level, for example `services.bot.maxConcurrent`.
+  Check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0`.
 - **A running job** builds no further collection. It sees the stop only between two collections. When its current
   collection ends within the shutdown timeout of bot-services (Hangfire's default, a matter of seconds), the run is
   recorded as `Interrupted` and the requeued job ends `Deferred` without a build. Otherwise bot-services stops without

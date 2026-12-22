@@ -655,6 +655,18 @@ renders_fail "maxConcurrent as an empty map fails"        "$MCMSG 'map[]'" iufil
 renders_fail "invalid maxConcurrent fails also with bot deploy=false" "$MCMSG '-1'" render --set services.bot.deploy=false --set $MC=-1
 renders_fail "miscased maxconcurrent key fails the render" "services.bot.indexUpgrade.maxconcurrent is not a known value (schedule, window, maxConcurrent)" render --set services.bot.indexUpgrade.maxconcurrent=0
 renders_fail "maxConcurrent under window fails the render" "services.bot.indexUpgrade.window.maxConcurrent is not a known value (enabled, cron, maxDuration)" render --set services.bot.indexUpgrade.window.maxConcurrent=0
+# The stop at a wrong level fails instead of being ignored (the upgrade would go on while the render succeeds).
+MISPLACED="is not a known value: the index upgrade is set at services.bot.indexUpgrade (schedule, window, maxConcurrent)"
+renders_fail "maxConcurrent directly under bot fails"     "services.bot.maxConcurrent $MISPLACED" render --set services.bot.maxConcurrent=0
+renders_fail "miscased maxconcurrent directly under bot fails" "services.bot.maxconcurrent $MISPLACED" render --set services.bot.maxconcurrent=0
+renders_fail "indexUpgrade at the values root fails"      "indexUpgrade $MISPLACED" render --set indexUpgrade.maxConcurrent=0
+renders_fail "maxConcurrent below indexUpgrade of another service fails" "services.identity.indexUpgrade is not supported: only services.bot runs the index upgrade" render --set services.identity.indexUpgrade.maxConcurrent=0
+OUT="$(render --set services.identity.maxConcurrent=5 --set services.bot.maxConcurrentUploads=5)"
+check "a maxConcurrent of another service and longer key names stay allowed" test "$(tr -d '\r' <<<"$OUT")" = "$(tr -d '\r' <<<"$BASE")"
+# Non-finite YAML floats never reach the chart: helm refuses them while it reads the values file.
+renders_fail "maxConcurrent: .nan (values file) fails"    "unsupported value: NaN" iufile .nan
+renders_fail "maxConcurrent: .inf (values file) fails"    "unsupported value: +Inf" iufile .inf
+renders_fail "maxConcurrent: -.inf (values file) fails"   "unsupported value: -Inf" iufile -.inf
 rm -f "$IUV"
 # 25. AB#9309 (AB#9199): /adapterPoolHub gate mode, communication controller only, chart default LogOnly (= code default)
 P=OCTO_ADAPTERPOOLHUBAUTHORIZATION__MODE
