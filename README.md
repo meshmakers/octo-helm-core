@@ -313,6 +313,7 @@ builds is set per cluster; the chart renders each variable on the bot deployment
 | `services.bot.indexUpgrade.window.enabled` = `true` \| `false` (YAML boolean) | unset | `OCTO_INDEXUPGRADE__WINDOW__ENABLED` |
 | `services.bot.indexUpgrade.window.cron` (Hangfire cron, UTC, e.g. `"0 1 * * *"`) | unset | `OCTO_INDEXUPGRADE__WINDOW__CRON` |
 | `services.bot.indexUpgrade.window.maxDuration` (.NET TimeSpan string, e.g. `"04:00:00"`, `"1.00:00:00"`) | unset | `OCTO_INDEXUPGRADE__WINDOW__MAXDURATION` |
+| `services.bot.indexUpgrade.maxConcurrent` (whole number from `0` to `2147483647`, not quoted; `0` = emergency stop, AB#11695) | unset | `OCTO_INDEXUPGRADE__MAXCONCURRENT` |
 
 Unset (the default) renders nothing, and the service keeps its code default: `Window` with the window off, so no index
 is built. `Immediate` builds after every deploy (after a start delay) and for created or attached tenants; `Window`
@@ -320,11 +321,40 @@ builds only inside the window the cron opens, and only with `window.enabled: tru
 with the key in the message: a schedule other than `Immediate` or `Window` (also lower case or empty), a
 `window.enabled` that is no YAML boolean (also the string `"true"`), an empty or blank `window.cron` and a
 `window.maxDuration` that is no TimeSpan of the form `[d.]hh:mm[:ss[.fffffff]]` longer than zero (at most 7 day
-digits, so it stays below the .NET TimeSpan maximum). For `window.cron` the chart checks only that it is a non-empty
+digits, so it stays below the .NET TimeSpan maximum), and a `maxConcurrent` that is negative, a fraction, above
+`2147483647` or no number (also the string `"0"`, so do not use `--set-string`). For `window.cron` the chart checks only that it is a non-empty
 string; bot-services (Hangfire) validates the cron expression at start, and with an invalid one no window opens. The
 values are checked once per render, also with `services.bot.deploy: false`; a misspelled or unknown key (for example
 `services.bot.indexupgrade` or `window.enable`), an `indexUpgrade` or `window` that is no map, and `indexUpgrade` on any
-other service fail the render as well, instead of being ignored.
+other service fail the render as well, instead of being ignored. So does the emergency stop one level off, in
+any casing: `services.bot.maxConcurrent`, `services.indexUpgrade`, and `indexUpgrade` or `maxConcurrent` at the root of
+the values.
+
+**Emergency stop: `services.bot.indexUpgrade.maxConcurrent: 0`** (AB#11695). `maxConcurrent` is the number of tenants
+rebuilt at the same time across all replicas; unset, the service uses `1`. `0` builds nothing, whatever the schedule. It
+is the only value that also stops a job a system administrator started for one tenant (octo-bot-services AB#9301):
+`window.enabled: false` does not.
+
+To stop the index upgrade of a cluster:
+
+1. Set `services.bot.indexUpgrade.maxConcurrent: 0` in the values file of the cluster.
+2. Roll out bot-services (`helm upgrade` or the octo-mesh CD of the cluster). The variable reaches bot-services only at
+   its start, so changing only the values file stops nothing.
+3. After the rollout, check that the bot Deployment has `OCTO_INDEXUPGRADE__MAXCONCURRENT` with the value `0` and that
+   its pod has restarted. Without the variable the stop is not set.
+
+What happens then:
+
+- **A running job** builds no further collection. It sees the stop only between two collections. When its current
+  collection ends within the shutdown timeout of bot-services (Hangfire's default, a matter of seconds), the run is
+  recorded as `Interrupted` and the requeued job ends `Deferred` without a build. Otherwise bot-services stops without
+  waiting for it: the run still shows `Running` until Hangfire requeues the job some minutes later, and then ends
+  `Deferred` without a build. `Running` shortly after the rollout is therefore no sign that the stop failed. A longer
+  `terminationGracePeriodSeconds` does not change this. An index build already sent to MongoDB may go on there (up to
+  about 14 minutes for a very large collection).
+- **Queued jobs** end `Deferred` without a build after the restart, and a new manual start is refused.
+- **To go on**, remove the value (or set `1` or more) and roll out again. A later window, sweep or manual start
+  completes the tenants; no index is dropped before its replacement exists.
 
 Switch a production cluster on (`schedule: Window` with `window.enabled: true`) only after the developer's go for that
 cluster and after measuring the duration on a copy (rollout procedure in octo-bot-services `docs/index-upgrade.md`). The
