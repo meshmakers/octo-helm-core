@@ -187,7 +187,7 @@ point at different blueprint catalogs. No secret: a catalog API token is not par
 # instead of a childless server span (AB#6307). Switchable per cluster because
 # it multiplies the span volume of database-heavy services.
 - name: OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES
-  value: "Meshmakers.Octo.StreamData,Meshmakers.Octo.StreamData.Crate{{ if .global.Values.tracing.mongoDb }},MongoDB.Driver{{ end }}"
+  value: "Meshmakers.Octo.StreamData,Meshmakers.Octo.StreamData.Crate,Meshmakers.Octo.DistributionEventHub,Wolverine{{ if .global.Values.tracing.mongoDb }},MongoDB.Driver{{ end }}"
 {{- /*
   AB#5478 section 2.3: nlog.config takes the log level from the environment
   instead of having it pinned in the repository. Both are omitted unless set, and
