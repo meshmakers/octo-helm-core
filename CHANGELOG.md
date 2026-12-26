@@ -16,6 +16,9 @@
   cluster values list a repository with a host, since an older operator refuses such an entry at start. Render tests
   section 42.
 
+### Changed (AB#11755)
+- octo-mesh: `OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES` of every service now lists the `ActivitySource` `Meshmakers.Octo.DistributionEventHub`, so the trace of a call over the bus (send and process span) is exported. No value to set.
+
 ### Fixed (AB#11695)
 - **octo-mesh: value `services.bot.indexUpgrade.maxConcurrent`, the emergency stop of the bot index upgrade.** Rendered as
   `OCTO_INDEXUPGRADE__MAXCONCURRENT` on the bot deployment only when it is set; `0` is rendered too and stops every index
