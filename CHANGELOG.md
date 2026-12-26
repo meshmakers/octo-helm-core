@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed (AB#11745, security)
+- **`services.communication.workloadAllowList.clusterSecretTenantImages`: a repository may carry a registry host.**
+  A workload with cluster secrets whose image lives in another registry than the cluster's can no longer set
+  `image.privateRegistry` itself. The cluster can now list its full repository, e.g.
+  `registry.example.com/meshmakers/adapter`, for its tenant. The entry renders only when the host, written in lower
+  case, equals an `imageRegistries` entry without a path after normalization (trailing `/`, case, Docker Hub aliases to
+  `docker.io`), and, in the communication operator chart, while `operator.imageRegistry` is empty. A longer or shorter
+  host, an unlisted port, an entry with a namespace path, a tag, digest, scheme, user info, `..` or blank fail the
+  render, in Audit and in Enforce. Host-less entries render as before. Both charts check the entries with the same
+  template, `workload-allow-list.tenant-image-repository`; it matches the operator's start validation.
+  **Release order:** the communication operator with the same rule (octo-communication-operator AB#11745) before any
+  cluster values list a repository with a host, since an older operator refuses such an entry at start. Render tests
+  section 42.
+
 ### Changed (AB#11755)
 - octo-mesh: `OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES` of every service now lists the `ActivitySource` `Meshmakers.Octo.DistributionEventHub`, so the trace of a call over the bus (send and process span) is exported. No value to set.
 

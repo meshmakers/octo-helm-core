@@ -1206,10 +1206,10 @@ values file feeds both releases, so it is accepted and checked here, but never r
 {{- end }}
 {{- end }}
 {{- /* AB#10774: clusterSecretTenantImages - per tenant, the one image repository its workloads with cluster secrets may
-name in their own values (image.repository, plus a plain image.tag); the registry stays the cluster's. The operator
-reads it (WorkloadAllowListOptions.ClusterSecretTenantImages); the controller ignores it. A repository is a path below
-the cluster registry: lower-case components, at least two, and a first one without a dot or port, so it never names a
-registry host. */ -}}
+name in their own values (image.repository, plus a plain image.tag). The operator reads it
+(WorkloadAllowListOptions.ClusterSecretTenantImages); the controller ignores it. A repository is a path below the
+cluster registry, or (AB#11745) <host>/<path> with a host that is an imageRegistries entry without a path, so a
+workload of a private registry needs no image.privateRegistry of its own: workload-allow-list.tenant-image-repository. */ -}}
 {{- $seen = dict }}
 {{- range $i, $entry := $lists.clusterSecretTenantImages }}
 {{- if not (kindIs "map" $entry) }}
@@ -1229,8 +1229,8 @@ registry host. */ -}}
 {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" (trim $entry.tenantId)) }}
 {{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].tenantId must be a tenant id, got '%v'" $i $entry.tenantId) }}
 {{- end }}
-{{- if or (gt (len (trim $entry.repository)) 255) (not (regexMatch "^[a-z0-9]+([_-][a-z0-9]+)*(/[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*)+$" (trim $entry.repository))) }}
-{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].repository must be an image repository path without registry host, tag or digest, e.g. meshmakers/fda-seen-adapter, got '%v'" $i $entry.repository) }}
+{{- if ne (include "workload-allow-list.tenant-image-repository" (dict "repository" (trim $entry.repository) "registries" $lists.imageRegistries) | trim) "true" }}
+{{- fail (printf "services.communication.workloadAllowList.clusterSecretTenantImages[%d].repository must be an image repository path without tag or digest, e.g. meshmakers/fda-seen-adapter, or <registry host>/<path> whose host is an imageRegistries entry without a path (the operator chart also needs operator.imageRegistry empty), got '%v'" $i $entry.repository) }}
 {{- end }}
 {{- $key := printf "%s|%s" (lower (trim $entry.tenantId)) (trim $entry.repository) }}
 {{- if hasKey $seen $key }}
@@ -1364,6 +1364,42 @@ exhaustive. Shared by the allow-list checks and NOTES.txt of this chart. */ -}}
 {{- $host := regexReplaceAll ":[0-9]+$" (first (splitList "/" $bare)) "" }}
 {{- if or (eq $host "ttl.sh") (and (not (contains "/" $bare)) (or (has $pubHost (list "docker.io" "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" "ghcr.io" "docker.pkg.github.com" "quay.io" "gcr.io" "public.ecr.aws" "registry.gitlab.com" "codeberg.org" "gitea.com")) (hasSuffix ".gcr.io" $pubHost) (hasSuffix ".pkg.dev" $pubHost))) -}}
 true
+{{- end -}}
+{{- end }}
+
+{{- define "workload-allow-list.tenant-image-repository" -}}
+{{- /* AB#10774, AB#11745: prints "true" when .repository (trimmed) may be the repository of a clusterSecretTenantImages
+entry, nothing otherwise. Either a path below the cluster registry (lower-case components, at least two, a first one
+without a dot or port), or <host>[:port]/<such a path> whose host is written in lower case and, normalized (trailing
+slash, lower case, Docker Hub aliases to docker.io), equals an entry of .registries (imageRegistries) without a path,
+while .operatorRegistry (operator.imageRegistry) is empty: the chart would put a second registry in front. An entry
+with a path, a prefix of the host or a longer host never qualifies it. Same rule as the operator
+(WorkloadAllowListRegistration.IsValidTenantImage); this chart and the other workload allow-list chart define it with
+the same text. */ -}}
+{{- $repo := .repository }}
+{{- $pathForm := "^[a-z0-9]+([_-][a-z0-9]+)*(/[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*)+$" }}
+{{- $aliases := list "index.docker.io" "registry-1.docker.io" "registry.hub.docker.com" }}
+{{- if le (len $repo) 255 }}
+{{- if regexMatch $pathForm $repo -}}
+true
+{{- else if and (eq (trim (toString (.operatorRegistry | default ""))) "") (contains "/" $repo) }}
+{{- $host := first (splitList "/" $repo) }}
+{{- $rest := trimPrefix (printf "%s/" $host) $repo }}
+{{- if and (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$" $host) (or (contains "." $host) (contains ":" $host) (eq $host "localhost")) (regexMatch $pathForm $rest) }}
+{{- $canonical := ternary "docker.io" $host (has $host $aliases) }}
+{{- $found := dict }}
+{{- range $r := (.registries | default list) }}
+{{- $entry := trimSuffix "/" (lower (trim (toString $r))) }}
+{{- if not (contains "/" $entry) }}
+{{- if has $entry $aliases }}{{ $entry = "docker.io" }}{{ end }}
+{{- if eq $entry $canonical }}{{ $_ := set $found "yes" true }}{{ end }}
+{{- end }}
+{{- end }}
+{{- if hasKey $found "yes" -}}
+true
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end -}}
 {{- end }}
 

@@ -1684,4 +1684,46 @@ renders_fail "$c: duplicate tenant image fails"                "is listed twice"
 done
 rm -f "$TIV"
 
+# 42. AB#11745: a tenant image repository with a registry host (a workload of a private registry needs no
+#     image.privateRegistry of its own) only when its lower-case host, normalized, equals an imageRegistries entry
+#     without a path, and in the operator chart only while operator.imageRegistry is empty. Same rule as the operator.
+TI='services.communication.workloadAllowList'
+ACR='salzburgdev.azurecr.io'
+DILOS="$ACR/meshmakers/octo-dilos-adapter"
+tir() { local c="$1" repo="$2"; shift 2; "$c" --set "$TI.clusterSecretTenantImages[0].tenantId=lkv" --set-string "$TI.clusterSecretTenantImages[0].repository=$repo" "$@"; }
+TIF="$(mktemp)"
+tif() { local c="$1"; shift; "$c" -f "$TIF" "$@"; } # the repository written verbatim into a values file
+tifile() { printf 'services:\n  communication:\n    workloadAllowList:\n      imageRegistries: ["%s"]\n      clusterSecretTenantImages:\n        - tenantId: lkv\n          repository: %s\n' "$ACR" "$1" >"$TIF"; }
+HOSTMSG="clusterSecretTenantImages[0].repository must be an image repository path"
+OUT="$(tir op "$DILOS" --set "$TI.imageRegistries[0]=$ACR")"
+check "operator: E1 host repository of a listed bare registry is rendered" test "$(wav CLUSTERSECRETTENANTIMAGES__0__REPOSITORY)" = "value: \"$DILOS\""
+check "octo-mesh: E1 host repository of a listed bare registry renders" tir render "$DILOS" --set "$TI.imageRegistries[0]=$ACR"
+OUT="$(tir render "$DILOS" --set "$TI.imageRegistries[0]=$ACR")"
+check "octo-mesh: E1 host repository of a listed bare registry renders, no variable for the controller" test "$(grep -c "CLUSTERSECRETTENANTIMAGES" <<<"$OUT")" = 0
+for c in op render; do
+check "$c: E7 the imageRegistries entry is normalized (upper case, trailing slash)" tir $c "$DILOS" --set "$TI.imageRegistries[0]=SALZBURGDEV.AZURECR.IO/"
+check "$c: E5 a listed port qualifies the same port"                 tir $c "$ACR:5000/meshmakers/x" --set "$TI.imageRegistries[0]=$ACR:5000"
+check "$c: E8 a Docker Hub alias qualifies when docker.io is listed"  tir $c "index.docker.io/meshmakers/x" --set "$TI.imageRegistries[0]=docker.io"
+check "$c: a host-less repository still needs no registry"           tir $c "meshmakers/fda-seen-adapter"
+for r in "$ACR/evil" "$ACR.evil.com/meshmakers/x" "evil.com/$ACR/x" "azurecr.io/meshmakers/x" "$ACR:5000/meshmakers/x" \
+         "$DILOS:latest" "$DILOS@sha256:0123" "https://$DILOS" "user@$DILOS" "user:pw@$DILOS" \
+         "$ACR/meshmakers/../octo-dilos-adapter" "$ACR/meshmakers/octo..dilos" "SALZBURGDEV.AZURECR.IO/meshmakers/octo-dilos-adapter" \
+         "Salzburgdev.azurecr.io/meshmakers/octo-dilos-adapter" "$ACR/Meshmakers/x" "$ACR./meshmakers/x" "-$ACR/meshmakers/x" \
+         "$ACR//meshmakers/x" "docker.io/meshmakers/x" "index.docker.io/meshmakers/x"; do
+renders_fail "$c: E2-E8 '$r' with only $ACR listed fails" "$HOSTMSG" tir $c "$r" --set "$TI.imageRegistries[0]=$ACR"
+done
+for r in '"salzburgdev.azurecr.io/meshmakers/octo dilos"' '"salzburgdev.azurecr.io/meshmakers/x\nsecond"' "'salzburgdev.azurecr.io/meshmakers/{{ .Values.x }}'"; do
+tifile "$r"
+renders_fail "$c: E6 $r fails" "$HOSTMSG" tif $c
+done
+renders_fail "$c: E9 an imageRegistries entry with a path qualifies no host" "$HOSTMSG" tir $c "$ACR/customer-x/app" --set "$TI.imageRegistries[0]=$ACR/customer-x"
+renders_fail "$c: E9 docker.io/meshmakers qualifies no docker.io host"     "$HOSTMSG" tir $c "docker.io/meshmakers/x" --set "$TI.imageRegistries[0]=docker.io/meshmakers"
+renders_fail "$c: E5 a listed port qualifies no host without that port" "$HOSTMSG" tir $c "$DILOS" --set "$TI.imageRegistries[0]=$ACR:5000"
+renders_fail "$c: E10 a host repository without any imageRegistries fails" "$HOSTMSG" tir $c "$DILOS"
+renders_fail "$c: E11 Enforce refuses an unlisted host the same way"      "$HOSTMSG" tir $c "$DILOS" --set "$TI.mode=Enforce" --set "$TI.helmRepositories[0]=https://meshmakers.github.io/charts" --set "$TI.imageRegistries[0]=other.azurecr.io"
+done
+renders_fail "operator: E12 a host repository with operator.imageRegistry set fails" "$HOSTMSG" tir op "$DILOS" --set "$TI.imageRegistries[0]=$ACR" --set "operator.imageRegistry=$ACR"
+check "operator: E12 a host-less repository with operator.imageRegistry set still renders" tir op "meshmakers/fda-seen-adapter" --set "operator.imageRegistry=docker.mm.cloud"
+rm -f "$TIF"
+
 exit $fail
