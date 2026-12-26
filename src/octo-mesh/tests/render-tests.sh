@@ -1697,6 +1697,7 @@ tifile() { printf 'services:\n  communication:\n    workloadAllowList:\n      im
 HOSTMSG="clusterSecretTenantImages[0].repository must be an image repository path"
 OUT="$(tir op "$DILOS" --set "$TI.imageRegistries[0]=$ACR")"
 check "operator: E1 host repository of a listed bare registry is rendered" test "$(wav CLUSTERSECRETTENANTIMAGES__0__REPOSITORY)" = "value: \"$DILOS\""
+check "octo-mesh: E1 host repository of a listed bare registry renders" tir render "$DILOS" --set "$TI.imageRegistries[0]=$ACR"
 OUT="$(tir render "$DILOS" --set "$TI.imageRegistries[0]=$ACR")"
 check "octo-mesh: E1 host repository of a listed bare registry renders, no variable for the controller" test "$(grep -c "CLUSTERSECRETTENANTIMAGES" <<<"$OUT")" = 0
 for c in op render; do
@@ -1717,6 +1718,7 @@ renders_fail "$c: E6 $r fails" "$HOSTMSG" tif $c
 done
 renders_fail "$c: E9 an imageRegistries entry with a path qualifies no host" "$HOSTMSG" tir $c "$ACR/customer-x/app" --set "$TI.imageRegistries[0]=$ACR/customer-x"
 renders_fail "$c: E9 docker.io/meshmakers qualifies no docker.io host"     "$HOSTMSG" tir $c "docker.io/meshmakers/x" --set "$TI.imageRegistries[0]=docker.io/meshmakers"
+renders_fail "$c: E5 a listed port qualifies no host without that port" "$HOSTMSG" tir $c "$DILOS" --set "$TI.imageRegistries[0]=$ACR:5000"
 renders_fail "$c: E10 a host repository without any imageRegistries fails" "$HOSTMSG" tir $c "$DILOS"
 renders_fail "$c: E11 Enforce refuses an unlisted host the same way"      "$HOSTMSG" tir $c "$DILOS" --set "$TI.mode=Enforce" --set "$TI.helmRepositories[0]=https://meshmakers.github.io/charts" --set "$TI.imageRegistries[0]=other.azurecr.io"
 done
