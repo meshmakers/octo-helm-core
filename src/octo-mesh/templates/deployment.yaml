@@ -61,6 +61,10 @@ metadata:
     {{- include "octo-mesh.service-selectorLabels" (dict "global" $global "name" $key "svc" $svc)  | nindent 4 }}
 spec:
   replicas: {{ $svc.replicaCount }}
+  {{- /* AB#11825: rendered only when services.<name>.progressDeadlineSeconds is set (Kubernetes default 600 s). */}}
+  {{- with include "octo-mesh.progressDeadlineSeconds" (dict "key" (printf "services.%s.progressDeadlineSeconds" $key) "value" $svc.progressDeadlineSeconds) }}
+  progressDeadlineSeconds: {{ . }}
+  {{- end }}
   {{- if $svc.recreateStrategy }}
   strategy:
     type: Recreate
