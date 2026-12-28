@@ -35,10 +35,10 @@ helm repo update
 
 ## Setup octo-mesh core services
 
-OctoMesh needs a running MongoDB and RabbitMQ instance, for stream data CrateDB is required. Ingress NGINX is recommended for routing. Cert Manager or valid public certificates are required for HTTPS.
+OctoMesh needs a running MongoDB and RabbitMQ instance, for stream data CrateDB is required. An ingress controller routes the public hosts: Traefik v3.6.2 or later, or ingress-nginx (still the chart default, retired upstream). Cert Manager or valid public certificates are required for HTTPS.
 
 Summarized, the following prerequisites are required to install OctoMesh:
-1) Ingress NGINX
+1) Ingress controller: Traefik (see [Ingress controller](#ingress-controller)) or ingress-nginx
 2) Cert Manager
 3) MongoDB
 4) RabbitMQ
@@ -47,6 +47,39 @@ Summarized, the following prerequisites are required to install OctoMesh:
 For support to set up the prerequisites, please contact us at [support@meshmakers.io](mailto:support@meshmakers.io)
 
 If you have the prerequisites ready, you can install the core services using the following steps:
+
+### Ingress controller
+
+The chart writes its one Ingress for ingress-nginx or for Traefik (AB#10485). `ingress.controller` (`nginx` or
+`traefik`) picks it; empty (default) derives it from `ingress.className`: a class name that contains `traefik` means
+Traefik. The default stays `className: nginx`, which renders exactly what earlier chart versions rendered.
+
+With Traefik the chart renders no configuration snippet. The rules of the nginx snippet become Traefik objects of the
+release (needs Traefik v3.6.2 or later with the `kubernetesCRD` and `kubernetesIngress` providers):
+
+| Rule | ingress-nginx | Traefik |
+|------|---------------|---------|
+| `/metrics` answers 404 on every host (AB#5868) | snippet `return 404` | IngressRoute `<release>-metrics-guard`: path regex `(?i)^/+metrics(/.*)?$`, priority 100000, Middleware `ipAllowList` with `rejectStatusCode: 404` that admits no client |
+| CORS allowlist `ingress.cors.allowedOrigins`, also on 502/503 (AB#7265) | snippet `more_set_headers` | IngressRoute `<release>-cors`: one route per host and origin matching the exact `Origin` header (priority 50000), Middleware `<release>-cors-<n>` with `customResponseHeaders` |
+| Body size `ingress.proxyBodySize` (AB#6174) | `proxy-body-size` | Middleware `<release>-body-size` (`buffering.maxRequestBodyBytes`) on the Ingress and the CORS routes |
+
+Notes for the switch:
+
+- ingress-nginx annotations in `ingress.annotations` are left out of the Traefik Ingress. Only
+  `nginx.ingress.kubernetes.io/proxy-body-size` is read: it sets the body size limit, as it overrides
+  `ingress.proxyBodySize` with nginx. Timeouts, buffer sizes and request buffering are Traefik entry point or
+  ServersTransport settings of the cluster, or `traefik.ingress.kubernetes.io/*` annotations here.
+- The buffering middleware reads a body up to the limit before it forwards it (nginx does too unless
+  `proxy-request-buffering: off`). `ingress.proxyBodySize: ""` or `"0"` removes the limit and streams the body; the
+  services keep their own limits.
+- Middlewares named in `traefik.ingress.kubernetes.io/router.middlewares` stay on the Ingress, after the body size
+  middleware, and are added to the CORS routes, so an allowlisted `Origin` does not skip them.
+  `router.entrypoints` and `router.tls.certresolver` are carried over to the IngressRoutes as well.
+- Traefik's own CORS fields (`accessControlAllowOriginList`) are not used: with them Traefik answers every preflight
+  request itself, for any origin, instead of the application.
+- The IngressRoutes use the release's TLS secret, or with `ingress.tlsExtra` the certificates Traefik already holds.
+- Checks: `src/octo-mesh/tests/render-tests.sh` (section 10d) renders both variants; `src/octo-mesh/tests/traefik-e2e.sh`
+  runs the Traefik objects against a real Traefik in a throwaway kind cluster.
 
 ### Generate a new key pair for the Identity Server
 

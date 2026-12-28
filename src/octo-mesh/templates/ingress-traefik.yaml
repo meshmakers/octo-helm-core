@@ -1,0 +1,169 @@
+{{- /*
+  AB#10485: the Traefik objects of the octo-mesh ingress. Rendered only when ingress.enabled and the controller
+  is Traefik (ingress.controller, or an ingress.className containing "traefik"); with ingress-nginx this file
+  renders nothing and templates/ingress.yaml keeps its configuration snippet.
+
+  Traefik has no configuration snippets (Feature AB#10485, acceptance criterion 4). The rules of the former snippet
+  are Traefik objects instead:
+  - /metrics guard (AB#5868): an IngressRoute per host that matches the same path regex the nginx snippet used,
+    (?i)^/+metrics(/.*)?$, with a priority above every other route of the host, and answers 404 through an
+    ipAllowList middleware that admits no client. The request never reaches the service.
+  - CORS allowlist (AB#7265): an IngressRoute per host and allowlisted origin that matches the exact Origin header
+    and sets Access-Control-Allow-Origin: <that origin> and Vary: Origin on every response, also Traefik's own
+    502/503, replacing the application's values. It never reflects the Origin and never sets
+    Access-Control-Allow-Credentials. Traefik's CORS fields (accessControlAllowOriginList) are not used on purpose:
+    with them Traefik answers every preflight itself, also for origins outside the list, instead of the application.
+  - Body size (AB#6174): a buffering middleware on the Ingress and on the CORS routes.
+  Middlewares named in traefik.ingress.kubernetes.io/router.middlewares are kept on the Ingress and carried over to
+  the CORS routes, so a request with an allowlisted Origin passes the same middlewares as one without.
+*/}}
+{{- if and .Values.ingress.enabled (eq (include "octo-mesh.ingress-controller" .) "traefik") }}
+{{- $global := . }}
+{{- $fullName := include "octo-mesh.fullname" . }}
+{{- $svcPort := .Values.serviceDefaults.port }}
+{{- $origins := include "octo-mesh.ingress-cors-origins" . | fromJsonArray }}
+{{- $bodyBytes := include "octo-mesh.ingress-body-bytes" . | atoi }}
+{{- $annotations := .Values.ingress.annotations | default dict }}
+{{- $classAnnotation := dict }}
+{{- with .Values.ingress.className }}
+{{- $classAnnotation = dict "kubernetes.io/ingress.class" (toString .) }}
+{{- end }}
+{{- $entryPoints := list }}
+{{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.entrypoints" | default "" | toString)) }}
+{{- if trim . }}{{- $entryPoints = append $entryPoints (trim .) }}{{- end }}
+{{- end }}
+{{- $tls := dict }}
+{{- if not .Values.ingress.tlsExtra }}
+{{- $_ := set $tls "secretName" $fullName }}
+{{- end }}
+{{- with index $annotations "traefik.ingress.kubernetes.io/router.tls.certresolver" }}
+{{- $_ := set $tls "certResolver" (toString .) }}
+{{- end }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $fullName }}-metrics-guard
+  labels:
+    {{- include "octo-mesh.labels" . | nindent 4 }}
+  {{- with $classAnnotation }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  # AB#5868: admits no client (255.255.255.255 is never a source address) and answers 404, like the nginx guard.
+  ipAllowList:
+    sourceRange:
+      - 255.255.255.255/32
+    rejectStatusCode: 404
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $fullName }}-metrics-guard
+  labels:
+    {{- include "octo-mesh.labels" . | nindent 4 }}
+  {{- with $classAnnotation }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $entryPoints }}
+  entryPoints:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  routes:
+  {{- range $key, $svc := .Values.services }}
+  {{- if .deploy }}
+  - kind: Rule
+    match: {{ printf "Host(`%s`) && PathRegexp(`(?i)^/+metrics(/.*)?$`)" (.publicUri | replace "https://" "" | trimSuffix "/") | quote }}
+    priority: 100000
+    middlewares:
+    - name: {{ $fullName }}-metrics-guard
+    services:
+    - name: {{ include "octo-mesh.service-fullname" (dict "global" $global "name" $key "svc" $svc) }}
+      port: {{ $svcPort }}
+  {{- end }}
+  {{- end }}
+  tls:
+    {{- toYaml $tls | nindent 4 }}
+{{- if $bodyBytes }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $fullName }}-body-size
+  labels:
+    {{- include "octo-mesh.labels" . | nindent 4 }}
+  {{- with $classAnnotation }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  # AB#6174: requests with a larger body get 413, as with nginx proxy-body-size.
+  buffering:
+    maxRequestBodyBytes: {{ $bodyBytes }}
+{{- end }}
+{{- if $origins }}
+{{- range $index, $origin := $origins }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $fullName }}-cors-{{ $index }}
+  labels:
+    {{- include "octo-mesh.labels" $global | nindent 4 }}
+  {{- with $classAnnotation }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  # AB#7265: only reached by requests whose Origin is exactly {{ $origin }} (route match below).
+  headers:
+    customResponseHeaders:
+      Access-Control-Allow-Origin: {{ $origin | quote }}
+      Vary: "Origin"
+{{- end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $fullName }}-cors
+  labels:
+    {{- include "octo-mesh.labels" . | nindent 4 }}
+  {{- with $classAnnotation }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $entryPoints }}
+  entryPoints:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  routes:
+  {{- range $key, $svc := .Values.services }}
+  {{- if .deploy }}
+  {{- $host := .publicUri | replace "https://" "" | trimSuffix "/" }}
+  {{- range $index, $origin := $origins }}
+  - kind: Rule
+    match: {{ printf "Host(`%s`) && Header(`Origin`, `%s`)" $host $origin | quote }}
+    priority: 50000
+    middlewares:
+    - name: {{ $fullName }}-cors-{{ $index }}
+    {{- if $bodyBytes }}
+    - name: {{ $fullName }}-body-size
+    {{- end }}
+    {{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString)) }}
+    {{- if trim . }}
+    - name: {{ trim . | quote }}
+    {{- end }}
+    {{- end }}
+    services:
+    - name: {{ include "octo-mesh.service-fullname" (dict "global" $global "name" $key "svc" $svc) }}
+      port: {{ $svcPort }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  tls:
+    {{- toYaml $tls | nindent 4 }}
+{{- end }}
+{{- end }}

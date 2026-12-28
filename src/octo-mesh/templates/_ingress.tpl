@@ -1,0 +1,66 @@
+{{/*
+AB#10485: which ingress controller the Ingress objects of this chart are written for.
+ingress.controller wins when set (nginx or traefik); empty derives it from ingress.className: a class name that
+contains "traefik" (traefik, traefik-canary, ...) means Traefik, everything else (nginx, empty) means ingress-nginx.
+*/}}
+{{- define "octo-mesh.ingress-controller" -}}
+{{- $controller := .Values.ingress.controller | default "" | toString | trim | lower -}}
+{{- if not $controller -}}
+{{- $controller = ternary "traefik" "nginx" (contains "traefik" (.Values.ingress.className | default "" | toString | lower)) -}}
+{{- end -}}
+{{- if not (has $controller (list "nginx" "traefik")) -}}
+{{- fail (printf "ingress.controller %q must be nginx or traefik (or empty to derive it from ingress.className)" (toString .Values.ingress.controller)) -}}
+{{- end -}}
+{{- $controller -}}
+{{- end -}}
+
+{{/*
+AB#7265: the validated exact-match CORS allowlist (scheme://host[:port], no path, no wildcard), as a JSON list.
+Shared by both controllers so a value that cannot inject nginx config cannot inject a Traefik rule either.
+*/}}
+{{- define "octo-mesh.ingress-cors-origins" -}}
+{{- $origins := list -}}
+{{- range ((.Values.ingress.cors | default dict).allowedOrigins | default list) -}}
+{{- if not (regexMatch "^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$" (toString .)) -}}
+{{- fail (printf "ingress.cors.allowedOrigins entry %q must be an exact origin (scheme://host[:port], no path, no wildcard)" (toString .)) -}}
+{{- end -}}
+{{- $origins = append $origins (toString .) -}}
+{{- end -}}
+{{- toJson $origins -}}
+{{- end -}}
+
+{{/*
+AB#10485: an nginx size ("110m", "512k", "1g", "1024", "0") in bytes, for Traefik's buffering middleware.
+Units as nginx reads them: none = bytes, k = KiB, m = MiB, g = GiB (either case). Anything else fails the render.
+*/}}
+{{- define "octo-mesh.ingress-size-bytes" -}}
+{{- $size := toString . | trim -}}
+{{- if not (regexMatch "^[0-9]{1,9}[kKmMgG]?$" $size) -}}
+{{- fail (printf "ingress body size %q must be a number with an optional unit k, m or g (nginx size syntax, e.g. 110m)" $size) -}}
+{{- end -}}
+{{- $number := regexFind "^[0-9]+" $size -}}
+{{- $unit := lower (trimPrefix $number $size) -}}
+{{- $factor := index (dict "" 1 "k" 1024 "m" 1048576 "g" 1073741824) $unit -}}
+{{- mul (atoi $number) $factor -}}
+{{- end -}}
+
+{{/* The host of every deployed service, as the Ingress rules write it (publicUri without scheme and trailing /). */}}
+{{- define "octo-mesh.ingress-hosts" -}}
+{{- $hosts := list -}}
+{{- range .Values.services -}}
+{{- if .deploy -}}
+{{- $hosts = append $hosts (.publicUri | replace "https://" "" | trimSuffix "/") -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $hosts -}}
+{{- end -}}
+
+{{/*
+AB#10485: the request body limit of the Traefik variant in bytes (0 = no limit). An explicit
+nginx.ingress.kubernetes.io/proxy-body-size in ingress.annotations wins over ingress.proxyBodySize, as it does
+for ingress-nginx, so a cluster overlay written for nginx keeps its limit after the switch.
+*/}}
+{{- define "octo-mesh.ingress-body-bytes" -}}
+{{- $size := index (.Values.ingress.annotations | default dict) "nginx.ingress.kubernetes.io/proxy-body-size" | default .Values.ingress.proxyBodySize | default "" | toString | trim -}}
+{{- if $size -}}{{- include "octo-mesh.ingress-size-bytes" $size -}}{{- else -}}0{{- end -}}
+{{- end -}}

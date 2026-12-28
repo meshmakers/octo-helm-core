@@ -304,6 +304,13 @@ serviceDefaults:
 ingress:
   enabled: true
   className: nginx
+  # AB#10485: the ingress controller the Ingress is written for: nginx or traefik. Empty (default) derives it
+  # from className: a class name that contains "traefik" (traefik, traefik-canary, ...) means Traefik, any other
+  # means ingress-nginx. With Traefik the chart renders no configuration snippet; the /metrics guard, the CORS
+  # allowlist and the body size limit become Traefik Middleware and IngressRoute objects (needs Traefik v3.6.2+
+  # with the kubernetesCRD and kubernetesIngress providers). ingress-nginx annotations in ingress.annotations are
+  # left out of the Traefik Ingress, except nginx.ingress.kubernetes.io/proxy-body-size, which sets the limit.
+  controller: ""
   # AB#6174: maximum request body size nginx accepts, rendered as the
   # nginx.ingress.kubernetes.io/proxy-body-size annotation. The asset repository
   # accepts files up to services.assetRepository.files.maxUploadBytes (100 MB)

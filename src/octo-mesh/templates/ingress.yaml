@@ -2,13 +2,16 @@
 {{- if .Values.ingress.enabled -}}
 {{- $fullName := include "octo-mesh.fullname" . -}}
 {{- $svcPort := .Values.serviceDefaults.port -}}
+{{- $controller := include "octo-mesh.ingress-controller" . -}}
+{{- $origins := include "octo-mesh.ingress-cors-origins" . | fromJsonArray -}}
 {{- if and .Values.ingress.className (not (semverCompare ">=1.18-0" .Capabilities.KubeVersion.GitVersion)) }}
   {{- if not (hasKey .Values.ingress.annotations "kubernetes.io/ingress.class") }}
   {{- $_ := set .Values.ingress.annotations "kubernetes.io/ingress.class" .Values.ingress.className}}
   {{- end }}
 {{- end }}
-{{- /* AB#6174: ingress.proxyBodySize feeds proxy-body-size unless an explicit annotation is set. */}}
 {{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
+{{- if eq $controller "nginx" }}
+{{- /* AB#6174: ingress.proxyBodySize feeds proxy-body-size unless an explicit annotation is set. */}}
 {{- if and .Values.ingress.proxyBodySize (not (hasKey $annotations "nginx.ingress.kubernetes.io/proxy-body-size")) }}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-body-size" (toString .Values.ingress.proxyBodySize) }}
 {{- end }}
@@ -26,14 +29,35 @@
   value cannot inject nginx config. more_set_headers (not add_header, which would stop inheriting enclosing add_header directives) replaces ACAO/Vary already set by the application.
 */}}
 {{- $corsBlock := "" }}
-{{- range ((.Values.ingress.cors | default dict).allowedOrigins | default list) }}
-{{- if not (regexMatch "^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$" (toString .)) }}
-{{- fail (printf "ingress.cors.allowedOrigins entry %q must be an exact origin (scheme://host[:port], no path, no wildcard)" (toString .)) }}
-{{- end }}
+{{- range $origins }}
 {{- $corsBlock = printf "%s\nif ($http_origin = \"%s\") {\n  more_set_headers \"Access-Control-Allow-Origin: %s\" always;\n  more_set_headers \"Vary: Origin\" always;\n}" $corsBlock . . }}
 {{- end }}
 {{- $snippet := index $annotations "nginx.ingress.kubernetes.io/configuration-snippet" | default "" | trimSuffix "\n" }}
 {{- $_ := set $annotations "nginx.ingress.kubernetes.io/configuration-snippet" (printf "%s%s\n# AB#5868: never serve /metrics through the ingress\n%s\n" $snippet $corsBlock $metricsGuard) }}
+{{- else }}
+{{- /*
+  AB#10485: Traefik. No configuration snippet exists here; the same rules are Traefik objects of this release
+  (templates/ingress-traefik.yaml): the body size limit is a buffering Middleware on this Ingress, the /metrics
+  guard and the CORS allowlist are IngressRoutes with a higher priority than this Ingress. ingress-nginx
+  annotations mean nothing to Traefik and are left out, except proxy-body-size, which sets the body size limit.
+*/}}
+{{- $middlewares := list }}
+{{- if include "octo-mesh.ingress-body-bytes" . | atoi }}
+{{- $middlewares = append $middlewares (printf "%s-%s-body-size@kubernetescrd" .Release.Namespace $fullName) }}
+{{- end }}
+{{- $ownMiddlewares := index $annotations "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString | trim }}
+{{- if $ownMiddlewares }}
+{{- $middlewares = append $middlewares $ownMiddlewares }}
+{{- end }}
+{{- range $key, $_ := deepCopy $annotations }}
+{{- if hasPrefix "nginx.ingress.kubernetes.io/" $key }}
+{{- $_ := unset $annotations $key }}
+{{- end }}
+{{- end }}
+{{- if $middlewares }}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.middlewares" (join "," $middlewares) }}
+{{- end }}
+{{- end }}
 {{- if semverCompare ">=1.19-0" .Capabilities.KubeVersion.GitVersion -}}
 apiVersion: networking.k8s.io/v1
 {{- else if semverCompare ">=1.14-0" .Capabilities.KubeVersion.GitVersion -}}
