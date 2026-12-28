@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added (AB#11825)
+- octo-mesh: value `services.<key>.progressDeadlineSeconds` for every service Deployment. Rendered as
+  `spec.progressDeadlineSeconds` only when set (whole seconds 1-3600, `null` = unset); a string, fraction, 0, a
+  negative number or more than 3600 fail the render with the key in the message. Unset, the manifests are the same as
+  before and Kubernetes keeps its default of 600 s. Lets a cluster give a slow but healthy start (long tenant
+  initialization) more time before the rollout counts as failed. Render tests section 43.
+
 ### Changed (AB#11745, security)
 - **`services.communication.workloadAllowList.clusterSecretTenantImages`: a repository may carry a registry host.**
   A workload with cluster secrets whose image lives in another registry than the cluster's can no longer set
