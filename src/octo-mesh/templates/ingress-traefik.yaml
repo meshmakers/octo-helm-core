@@ -32,6 +32,17 @@
 {{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.entrypoints" | default "" | toString)) }}
 {{- if trim . }}{{- $entryPoints = append $entryPoints (trim .) }}{{- end }}
 {{- end }}
+{{- /*
+  router.tls on the Ingress (Traefik reads it as a Go bool: true, 1, t, in any case) makes the Ingress router TLS-only.
+  The plain-HTTP CORS copy would then be the only route that serves an allowlisted Origin over plain HTTP (tokens in
+  clear text): it is left out, so such a request finds no router (404), as one without Origin does (AB#10485). The
+  plain-HTTP /metrics guard stays: it only ever answers 404.
+*/}}
+{{- $routerTls := has (index $annotations "traefik.ingress.kubernetes.io/router.tls" | default "" | toString | trim | lower) (list "true" "1" "t") }}
+{{- $corsCopies := list false }}
+{{- if not $routerTls }}
+{{- $corsCopies = list false true }}
+{{- end }}
 {{- $tls := dict }}
 {{- if not .Values.ingress.tlsExtra }}
 {{- $_ := set $tls "secretName" $fullName }}
@@ -134,7 +145,7 @@ spec:
       Access-Control-Allow-Origin: {{ $origin | quote }}
       Vary: "Origin"
 {{- end }}
-{{- range $plain := list false true }}
+{{- range $plain := $corsCopies }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute

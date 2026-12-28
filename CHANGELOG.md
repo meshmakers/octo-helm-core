@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Fixed (AB#10485, security)
+- **octo-mesh, Traefik: no plain-HTTP CORS route when the Ingress router is TLS-only.** With
+  `traefik.ingress.kubernetes.io/router.tls` true (`true`, `1`, `t`, any case) on the Ingress, `<release>-cors-http`
+  is no longer rendered: it would have been the only router serving an allowlisted Origin over plain HTTP. The
+  plain-HTTP `/metrics` guard stays (it only answers 404).
 - **octo-mesh, Traefik: the `/metrics` guard and the CORS allowlist also hold on plain HTTP.** The guard and CORS
   IngressRoutes are rendered a second time without `tls` (`<release>-metrics-guard-http`, `<release>-cors-http`):
   Traefik serves a route with a `tls` block on TLS only, while the Ingress router also serves the `web` entry point,

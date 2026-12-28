@@ -336,6 +336,20 @@ check "traefik: plain-HTTP CORS route per host and origin (10x)" test "$(grep -c
 check "traefik: plain-HTTP CORS routes have no tls block"    bash -c '! grep -q "tls:" <<<"$0"' "$(kd IngressRoute t-octo-mesh-cors-http)"
 check "traefik: plain-HTTP CORS routes carry body size and own middleware (10x each)" \
   test "$(grep -cF 'name: t-octo-mesh-body-size' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")/$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10/10
+# router.tls makes the Ingress TLS-only: no plain-HTTP CORS route may serve an allowlisted Origin over HTTP (AB#10485,
+# Kassandra round 1); the plain-HTTP /metrics guard (404 only) stays.
+for tlsval in true True TRUE 1 t; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: router.tls=$tlsval renders"                   grep -qF 'kind: IngressRoute' <<<"$OUT"
+  check "traefik: router.tls=$tlsval: no plain-HTTP CORS route"  test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: router.tls=$tlsval: TLS CORS route kept (10x)" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+  check "traefik: router.tls=$tlsval: plain-HTTP guard kept"     grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+done
+for tlsval in false 0; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: router.tls=$tlsval keeps the plain-HTTP CORS route" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10
+done
+OUT="$TOUT"
 for bad in '*' 'https://*.example.test' 'https://a.example.test/path' 'https://x`)||Host(`y' 'studio.example.test'; do
   renders_fail "traefik: allowlist rejects '$bad'"            "must be an exact origin" render --set ingress.className=traefik --set-string "ingress.cors.allowedOrigins[0]=$bad"
 done
