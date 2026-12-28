@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added (AB#10485, security)
+- **octo-mesh: Traefik variant of the ingress, without configuration snippets.** New value `ingress.controller`
+  (`nginx` or `traefik`; empty derives it from `ingress.className`, a class name containing `traefik` means Traefik).
+  With Traefik the chart renders no snippet: the `/metrics` 404 guard (AB#5868) is an IngressRoute per host with the
+  same case-insensitive path regex and an `ipAllowList` middleware that admits no client and answers 404; the CORS
+  allowlist `ingress.cors.allowedOrigins` (AB#7265) is an IngressRoute per host and origin that matches the exact
+  `Origin` header and sets `Access-Control-Allow-Origin` and `Vary: Origin` also on Traefik's own 502/503; the body
+  size (`ingress.proxyBodySize`, or an explicit `nginx.ingress.kubernetes.io/proxy-body-size`) is a buffering
+  middleware. ingress-nginx annotations are left out of the Traefik Ingress. Needs Traefik v3.6.2 or later.
+  **No change for ingress-nginx:** with the default `className: nginx` the chart renders the same manifests as before
+  (render tests section 10d; `tests/traefik-e2e.sh` checks the Traefik objects against Traefik v3.6.2 and v3.8.3 in
+  kind).
+
 ### Changed (AB#11745, security)
 - **`services.communication.workloadAllowList.clusterSecretTenantImages`: a repository may carry a registry host.**
   A workload with cluster secrets whose image lives in another registry than the cluster's can no longer set

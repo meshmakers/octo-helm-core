@@ -12,7 +12,7 @@
 # default writer mode of the runtime engine, operator node read guard mode and caps.
 # Blueprint catalog variables on the communication controller (AB#6550).
 # Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
-# Bot fixup scripts switch (AB#10868).
+# Bot fixup scripts switch (AB#10868). Traefik ingress variant (AB#10485).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -268,6 +268,74 @@ check "allowlist: metrics guard kept"           grep -qF 'return 404; }' <<<"$(i
 for bad in '*' 'https://*.example.test' 'https://a.example.test/path' 'http://x";}' 'studio.example.test'; do
   renders_fail "allowlist rejects '$bad'" "must be an exact origin" render --set-string "ingress.cors.allowedOrigins[0]=$bad"
 done
+
+# 10d. AB#10485: Traefik variant. No configuration snippet; the /metrics guard (AB#5868), the CORS allowlist (AB#7265)
+#      and the body size limit (AB#6174) are Traefik Middleware/IngressRoute objects. tests/traefik-e2e.sh checks the
+#      same objects against a real Traefik in kind.
+kd()   { awk -v k="$1" -v n="$2" 'BEGIN{RS="\n---\n"} $0 ~ ("\nkind: " k "\n") && $0 ~ ("\n  name: " n "\n")' <<<"$OUT"; }
+TOUT="$(render -n octo --set ingress.className=traefik)"
+OUT="$TOUT"
+check "traefik: default renders the Ingress with class traefik" grep -q 'ingressClassName: traefik' <<<"$(ing)"
+check "traefik: no configuration-snippet anywhere"           bash -c '! grep -q "configuration-snippet" <<<"$0"' "$OUT"
+check "traefik: no nginx annotation on the Ingress"          bash -c '! grep -q "nginx.ingress.kubernetes.io" <<<"$0"' "$(ing)"
+check "traefik: Ingress uses the body-size middleware"       grep -qF 'traefik.ingress.kubernetes.io/router.middlewares: octo-t-octo-mesh-body-size@kubernetescrd' <<<"$(ing)"
+check "traefik: body size 110m = 115343360 bytes"            grep -qF 'maxRequestBodyBytes: 115343360' <<<"$(kd Middleware t-octo-mesh-body-size)"
+check "traefik: guard middleware answers 404"                grep -qF 'rejectStatusCode: 404' <<<"$(kd Middleware t-octo-mesh-metrics-guard)"
+check "traefik: guard middleware admits no client"           grep -qF -- '- 255.255.255.255/32' <<<"$(kd Middleware t-octo-mesh-metrics-guard)"
+check "traefik: guard route per host (5x)"                   test "$(grep -cF 'PathRegexp(`(?i)^/+metrics(/.*)?$`)' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)")" = 5
+check "traefik: guard route for the identity host"           grep -qF 'Host(`connect.example.test`) && PathRegexp(`(?i)^/+metrics(/.*)?$`)' <<<"$OUT"
+check "traefik: guard priority above the CORS routes"        grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
+check "traefik: guard uses TLS secret of the release"        grep -qF 'secretName: t-octo-mesh' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
+check "traefik: Traefik objects carry the ingress class"     test "$(grep -c 'kubernetes.io/ingress.class: traefik' <<<"$OUT")" = 3
+check "traefik: default renders no CORS route or header"     bash -c '! grep -qE "Access-Control-Allow|t-octo-mesh-cors" <<<"$0"' "$OUT"
+check "traefik: no Traefik CORS fields (they answer every preflight)" bash -c '! grep -q "accessControl" <<<"$0"' "$OUT"
+OUT="$(render -n octo --set ingress.controller=traefik --set ingress.className=public)"
+check "traefik: ingress.controller=traefik with another class" grep -q 'name: t-octo-mesh-metrics-guard' <<<"$OUT"
+check "traefik: Traefik objects carry class public" grep -q 'kubernetes.io/ingress.class: public' <<<"$OUT"
+OUT="$(render --set ingress.controller=nginx --set ingress.className=traefik-old)"
+check "traefik: ingress.controller=nginx wins over the class name" grep -qF 'return 404; }' <<<"$(ing)"
+check "traefik: nginx renders no Traefik object"             bash -c '! grep -q "traefik.io/v1alpha1" <<<"$0"' "$OUT"
+check "nginx default renders no Traefik object"              bash -c '! grep -q "traefik.io/v1alpha1" <<<"$0"' "$(render)"
+renders_fail "traefik: unknown controller fails"             "must be nginx or traefik" render --set ingress.controller=haproxy
+# Body size: an explicit nginx proxy-body-size annotation wins, 0 or empty = no limit, invalid sizes fail
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-body-size=4m')"
+check "traefik: nginx proxy-body-size annotation sets the limit (4m)" grep -qF 'maxRequestBodyBytes: 4194304' <<<"$OUT"
+check "traefik: ... and is not copied to the Ingress"        bash -c '! grep -q "proxy-body-size" <<<"$0"' "$(ing)"
+for z in 0 ""; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.proxyBodySize=$z")"
+  check "traefik: proxyBodySize='$z' renders no body-size middleware" bash -c '! grep -q "body-size" <<<"$0"' "$OUT"
+done
+OUT="$(render -n octo --set ingress.className=traefik --set-string ingress.proxyBodySize=512k)"
+check "traefik: 512k = 524288 bytes"                         grep -qF 'maxRequestBodyBytes: 524288' <<<"$OUT"
+for bad in 10mb 1.5m -1 1t '1m;'; do
+  renders_fail "traefik: body size '$bad' fails"              "nginx size syntax" render --set ingress.className=traefik --set-string "ingress.proxyBodySize=$bad"
+done
+# Own router middlewares stay on the Ingress (after the body size) and are carried over to the CORS routes
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares=octo-auth@kubernetescrd' \
+  --set 'ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}')"
+check "traefik: own middleware kept after the body size"     grep -qF 'router.middlewares: octo-t-octo-mesh-body-size@kubernetescrd,octo-auth@kubernetescrd' <<<"$(ing)"
+check "traefik: CORS route per host and origin (10x)"        test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+check "traefik: CORS route matches the exact origin"         grep -qF 'Host(`connect.example.test`) && Header(`Origin`, `https://admin.example.test:8443`)' <<<"$OUT"
+check "traefik: CORS routes carry the own middleware (10x)"  test "$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+check "traefik: CORS routes carry the body size (10x)"       test "$(grep -cF 'name: t-octo-mesh-body-size' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+check "traefik: ACAO is the literal origin"                  grep -qF 'Access-Control-Allow-Origin: "https://studio.example.test"' <<<"$(kd Middleware t-octo-mesh-cors-0)"
+check "traefik: Vary: Origin"                                grep -qF 'Vary: "Origin"' <<<"$(kd Middleware t-octo-mesh-cors-1)"
+check "traefik: second origin with port"                     grep -qF 'Access-Control-Allow-Origin: "https://admin.example.test:8443"' <<<"$(kd Middleware t-octo-mesh-cors-1)"
+check "traefik: allowlist never reflects or allows credentials" bash -c '! grep -qiE "http_origin|Allow-Credentials|accessControl" <<<"$0"' "$OUT"
+check "traefik: guard outranks the CORS routes"              grep -qF 'priority: 50000' <<<"$(kd IngressRoute t-octo-mesh-cors)"
+for bad in '*' 'https://*.example.test' 'https://a.example.test/path' 'https://x`)||Host(`y' 'studio.example.test'; do
+  renders_fail "traefik: allowlist rejects '$bad'"            "must be an exact origin" render --set ingress.className=traefik --set-string "ingress.cors.allowedOrigins[0]=$bad"
+done
+# Entry points and cert resolver of the Ingress are carried over to the IngressRoutes; tlsExtra leaves the store's certs
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.entrypoints=websecure' \
+  --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver=le' \
+  --set 'ingress.tlsExtra[0].hosts[0]=*.example.test' --set 'ingress.tlsExtra[0].secretName=wild')"
+check "traefik: entry points carried over"                   grep -qF -- '- websecure' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
+check "traefik: cert resolver carried over"                  grep -qF 'certResolver: le' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
+check "traefik: tlsExtra: no release secret on the route"    bash -c '! grep -q "secretName: t-octo-mesh" <<<"$0"' "$(kd IngressRoute t-octo-mesh-metrics-guard)"
+check "traefik: tlsExtra kept on the Ingress"                grep -qF 'secretName: wild' <<<"$(ing)"
+OUT="$(render --set ingress.className=traefik --set ingress.enabled=false)"
+check "traefik: ingress disabled renders no Traefik object"  bash -c '! grep -q "traefik.io/v1alpha1" <<<"$0"' "$OUT"
 
 # 10b. Opt-in internal listener: container port + env only, never a Service port or an ingress backend
 OUT="$(render --set observability.prometheusPort=9464)"
