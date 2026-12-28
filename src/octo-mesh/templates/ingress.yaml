@@ -45,12 +45,14 @@
 {{- if include "octo-mesh.ingress-body-bytes" . | atoi }}
 {{- $middlewares = append $middlewares (printf "%s-%s-body-size@kubernetescrd" .Release.Namespace $fullName) }}
 {{- end }}
-{{- $ownMiddlewares := index $annotations "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString | trim }}
+{{- /* router.middlewares in any key case (Traefik matches it case-insensitively): all spellings are joined into the one
+  lower-case key, so the Ingress and the CORS copies name the same middlewares. */}}
+{{- $ownMiddlewares := index (include "octo-mesh.traefik-router-annotations" $annotations | fromJson) "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString | trim }}
 {{- if $ownMiddlewares }}
 {{- $middlewares = append $middlewares $ownMiddlewares }}
 {{- end }}
 {{- range $key, $_ := deepCopy $annotations }}
-{{- if hasPrefix "nginx.ingress.kubernetes.io/" $key }}
+{{- if or (hasPrefix "nginx.ingress.kubernetes.io/" $key) (eq (lower $key) "traefik.ingress.kubernetes.io/router.middlewares") }}
 {{- $_ := unset $annotations $key }}
 {{- end }}
 {{- end }}

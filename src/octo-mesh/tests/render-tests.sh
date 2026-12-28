@@ -395,6 +395,22 @@ check "traefik: cert resolver carried over"                  grep -qF 'certResol
 check "traefik: tlsExtra: no release secret on the route"    bash -c '! grep -q "secretName: t-octo-mesh" <<<"$0"' "$(kd IngressRoute t-octo-mesh-metrics-guard)"
 check "traefik: entry points carried over to the plain-HTTP guard" grep -qF -- '- websecure' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
 check "traefik: tlsExtra kept on the Ingress"                grep -qF 'secretName: wild' <<<"$(ing)"
+# Traefik reads router.* keys case-insensitively after the prefix (AB#10485, Ariadne run 14): a camelCase
+# router.EntryPoints puts the plain-HTTP CORS copy on websecure only, never on web; Router.Middlewares is carried to
+# the CORS routes and joined into the one lower-case key on the Ingress.
+for epkey in 'router\.EntryPoints' 'ROUTER\.ENTRYPOINTS'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$epkey=websecure" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: $epkey renders a plain-HTTP CORS copy to check"  grep -qF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: $epkey: plain-HTTP CORS copy on websecure only"  grep -qF -- '- websecure' <<<"$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: $epkey: no CORS route on web"                    bash -c '! grep -qE "^    - web$" <<<"$0"' "$(kd IngressRoute t-octo-mesh-cors-http)$(kd IngressRoute t-octo-mesh-cors)"
+done
+for mwkey in 'Router\.Middlewares' 'router\.MIDDLEWARES'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$mwkey=octo-auth@kubernetescrd" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: $mwkey: CORS routes carry the own middleware (10x)"       test "$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+  check "traefik: $mwkey: plain-HTTP CORS routes carry it too (10x)"        test "$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10
+  check "traefik: $mwkey: one lower-case key on the Ingress, after the body size" grep -qF 'router.middlewares: octo-t-octo-mesh-body-size@kubernetescrd,octo-auth@kubernetescrd' <<<"$(ing)"
+  check "traefik: $mwkey: the mixed-case key is not left on the Ingress"    bash -c '! grep -qiE "router\.middlewares" <<<"$0" || test "$(grep -ciE "router\.middlewares" <<<"$0")" = 1' "$(ing)"
+done
 # HTTP activator (AB#4923) is wired through the nginx default-backend annotation: refused under Traefik, kept on nginx
 renders_fail "traefik: activatorEnabled fails the render"    "activatorEnabled needs ingress-nginx" render --set ingress.className=traefik --set services.communication.activatorEnabled=true
 renders_fail "traefik: activatorEnabled fails with ingress.controller=traefik" "activatorEnabled needs ingress-nginx" render --set ingress.controller=traefik --set ingress.className=public --set services.communication.activatorEnabled=true

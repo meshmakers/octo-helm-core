@@ -28,8 +28,9 @@
 {{- with .Values.ingress.className }}
 {{- $classAnnotation = dict "kubernetes.io/ingress.class" (toString .) }}
 {{- end }}
+{{- $router := include "octo-mesh.traefik-router-annotations" $annotations | fromJson }}
 {{- $entryPoints := list }}
-{{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.entrypoints" | default "" | toString)) }}
+{{- range (splitList "," (index $router "traefik.ingress.kubernetes.io/router.entrypoints" | default "" | toString)) }}
 {{- if trim . }}{{- $entryPoints = append $entryPoints (trim .) }}{{- end }}
 {{- end }}
 {{- /*
@@ -39,24 +40,20 @@
   HTTP (tokens in clear text): it is left out, so such a request finds no router (404), as one without Origin does
   (AB#10485). Fail closed: router.tls itself with a true value (lower-cased first, so a mixed case such as tRuE counts
   too), or any router.tls.* key with a non-empty value, counts as TLS-only. Traefik matches the part of the key after
-  the annotation prefix case-insensitively (Router.TLS, router.TLS.certResolver), so the keys are compared lower-cased
-  (also the prefix: a mixed-case prefix Traefik ignores only drops the plain-HTTP copy, fail closed). The plain-HTTP
+  the annotation prefix case-insensitively (Router.TLS, router.TLS.certResolver), so every router.* key (also
+  entrypoints and middlewares) is read through octo-mesh.traefik-router-annotations, lower-cased. The plain-HTTP
   /metrics guard stays: it only ever answers 404.
 */}}
 {{- $routerTls := false }}
-{{- $certResolver := "" }}
-{{- range $key, $value := $annotations }}
-{{- $lowerKey := toString $key | lower }}
-{{- if and (eq $lowerKey "traefik.ingress.kubernetes.io/router.tls") (has (toString $value | trim | lower) (list "true" "1" "t")) }}
+{{- range (splitList "," (index $router "traefik.ingress.kubernetes.io/router.tls" | default "" | toString)) }}
+{{- if has (trim . | lower) (list "true" "1" "t") }}{{- $routerTls = true }}{{- end }}
+{{- end }}
+{{- range $key, $value := $router }}
+{{- if and (hasPrefix "traefik.ingress.kubernetes.io/router.tls." $key) (ne (toString $value) "") }}
 {{- $routerTls = true }}
 {{- end }}
-{{- if and (hasPrefix "traefik.ingress.kubernetes.io/router.tls." $lowerKey) (ne (toString $value | trim) "") }}
-{{- $routerTls = true }}
 {{- end }}
-{{- if and (eq $lowerKey "traefik.ingress.kubernetes.io/router.tls.certresolver") (ne (toString $value | trim) "") }}
-{{- $certResolver = toString $value }}
-{{- end }}
-{{- end }}
+{{- $certResolver := index (splitList "," (index $router "traefik.ingress.kubernetes.io/router.tls.certresolver" | default "" | toString)) 0 | trim }}
 {{- $corsCopies := list false }}
 {{- if not $routerTls }}
 {{- $corsCopies = list false true }}
@@ -193,7 +190,7 @@ spec:
     {{- if $bodyBytes }}
     - name: {{ $fullName }}-body-size
     {{- end }}
-    {{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString)) }}
+    {{- range (splitList "," (index $router "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString)) }}
     {{- if trim . }}
     - name: {{ trim . | quote }}
     {{- end }}

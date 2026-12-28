@@ -64,3 +64,31 @@ for ingress-nginx, so a cluster overlay written for nginx keeps its limit after 
 {{- $size := index (.Values.ingress.annotations | default dict) "nginx.ingress.kubernetes.io/proxy-body-size" | default .Values.ingress.proxyBodySize | default "" | toString | trim -}}
 {{- if $size -}}{{- include "octo-mesh.ingress-size-bytes" $size -}}{{- else -}}0{{- end -}}
 {{- end -}}
+
+{{- /*
+  AB#10485: the Traefik router annotations of the Ingress (traefik.ingress.kubernetes.io/router.*), keyed by the
+  lower-cased annotation key, as JSON. Traefik matches the part of the key after the annotation prefix
+  case-insensitively (router.EntryPoints, Router.Middlewares, Router.TLS, router.TLS.certResolver), so every
+  router.* key the chart reads goes through this helper. The whole key is lower-cased, also the prefix (which Traefik
+  matches exactly): a mixed-case prefix only restricts or guards the CORS copies more, it never opens one. Keys that
+  differ only in case are joined with "," in key order (entry points and middlewares then name all of them; for TLS
+  any true value counts).
+*/}}
+{{- define "octo-mesh.traefik-router-annotations" -}}
+{{- $out := dict -}}
+{{- range $key, $value := (. | default dict) -}}
+{{- $lowerKey := toString $key | lower -}}
+{{- if hasPrefix "traefik.ingress.kubernetes.io/router." $lowerKey -}}
+{{- $text := toString $value | trim -}}
+{{- $prev := index $out $lowerKey | default "" -}}
+{{- if and $prev $text -}}
+{{- $_ := set $out $lowerKey (printf "%s,%s" $prev $text) -}}
+{{- else if $text -}}
+{{- $_ := set $out $lowerKey $text -}}
+{{- else if not (hasKey $out $lowerKey) -}}
+{{- $_ := set $out $lowerKey "" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}

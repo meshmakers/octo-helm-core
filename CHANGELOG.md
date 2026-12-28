@@ -7,8 +7,11 @@
   `traefik.ingress.kubernetes.io/router.tls` true (`true`, `True`, `TRUE`, `1`, `t`, `T`; a mixed case such as `tRuE`
   counts too, fail closed) or any `router.tls.*` sub-key with a value (`certresolver`, `options`, `domains.*`) on the
   Ingress, `<release>-cors-http` is no longer rendered: it would have been the only router serving an allowlisted
-  Origin over plain HTTP. The annotation keys are compared lower-cased, because Traefik matches the key after its
-  prefix case-insensitively (`Router.TLS`, `router.TLS.certResolver` make the router TLS-only too). The plain-HTTP `/metrics` guard stays (it only answers 404).
+  Origin over plain HTTP. Every `traefik.ingress.kubernetes.io/router.*` key the chart reads (`tls`, `tls.*`,
+  `entrypoints`, `middlewares`) is read case-insensitively through one helper (`octo-mesh.traefik-router-annotations`),
+  because Traefik matches the key after its prefix case-insensitively: `Router.TLS` and `router.TLS.certResolver` make
+  the router TLS-only, `router.EntryPoints` keeps the CORS copies off `web`, and `Router.Middlewares` is carried to the
+  CORS routes and written as the one lower-case key on the Ingress. The plain-HTTP `/metrics` guard stays (it only answers 404).
 - **octo-mesh, Traefik: the `/metrics` guard and the CORS allowlist also hold on plain HTTP.** The guard and CORS
   IngressRoutes are rendered a second time without `tls` (`<release>-metrics-guard-http`, `<release>-cors-http`):
   Traefik serves a route with a `tls` block on TLS only, while the Ingress router also serves the `web` entry point,
