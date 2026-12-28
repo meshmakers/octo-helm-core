@@ -345,6 +345,27 @@ for tlsval in true True TRUE 1 t; do
   check "traefik: router.tls=$tlsval: TLS CORS route kept (10x)" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
   check "traefik: router.tls=$tlsval: plain-HTTP guard kept"     grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
 done
+# Any router.tls.* sub-key also makes Traefik's Ingress router TLS-only (Tyr medium on 9f790e15): certresolver alone,
+# options alone, domains.* alone - each leaves the plain-HTTP CORS copy out (fail closed).
+for tlskey in 'router\.tls\.certresolver=le' 'router\.tls\.options=octo-tls@kubernetescrd' 'router\.tls\.domains\.0\.main=example\.test' 'router\.tls\.domains\.0\.sans=a\.example\.test'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$tlskey" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: $tlskey alone: no plain-HTTP CORS route"      test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: $tlskey alone: TLS CORS route kept (10x)"     test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+  check "traefik: $tlskey alone: plain-HTTP guard kept"         grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+done
+for tlsval in tRuE T; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: router.tls=$tlsval (mixed case, fail closed): no plain-HTTP CORS route" test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+done
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver=' --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+check "traefik: empty router.tls.certresolver keeps the plain-HTTP CORS route" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 5
+# AB#11834 frozen case "server-alias or *-snippet at any depth": under Traefik no such annotation reaches any rendered
+# object of octo-mesh (the nginx keys are dropped). The controller refuses them in workload values:
+# ServerAliasOrSnippet_AtAnyDepth_InValuesYaml_IsRefused / _ByOverridePath_IsRefused (WorkloadHostnameClaimGuardTests).
+for ann in server-snippet configuration-snippet auth-snippet stream-snippet server-alias; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.nginx\.ingress\.kubernetes\.io/$ann=evil.example.test")"
+  check "traefik: nginx $ann annotation reaches no rendered object" bash -c '! grep -qE "(snippet|server-alias)" <<<"$0"' "$OUT"
+done
 for tlsval in false 0; do
   OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
   check "traefik: router.tls=$tlsval keeps the plain-HTTP CORS route" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10
@@ -1066,6 +1087,21 @@ check "operator: explicit traefik with another class"          grep -qF 'value: 
 check "operator: explicit nginx wins over a Traefik class"     grep -qF 'value: "nginx"' <<<"$(opctl --set operator.ingress.className=traefik-old --set operator.ingress.controller=nginx)"
 check "operator: explicit value is normalised (' Traefik ')"   grep -qF 'value: "traefik"' <<<"$(opctl --set-string 'operator.ingress.controller= Traefik ')"
 check "operator: controller rendered exactly once"             test "$(op | grep -c 'name: OPERATOR__INGRESS__CONTROLLER$')" = 1
+# Tyr (low, abuse case on 9f790e15): operator.ingress {} or null must not skip the variable (the operator would guess)
+check "operator: operator.ingress={} still renders controller nginx"   grep -qF 'value: "nginx"' <<<"$(opctl --set-json 'operator.ingress={}')"
+check "operator: operator.ingress=null still renders controller nginx" grep -qF 'value: "nginx"' <<<"$(opctl --set-json 'operator.ingress=null')"
+check "operator: operator.ingress=null renders it exactly once"        test "$(op --set-json 'operator.ingress=null' | grep -c 'name: OPERATOR__INGRESS__CONTROLLER$')" = 1
+# Tyr (abuse case on 9f790e15): the activator refusal follows the octo-mesh chart's controller; both charts must derive
+# the same controller from the same class name (any case), so a cluster that sets the class name in both charts cannot
+# end up with the operator on Traefik and octo-mesh on nginx (activatorEnabled would then stay inert).
+for cls in traefik Traefik TRAEFIK-canary my-traefik nginx public ""; do
+  mesh="$(render --set-string "ingress.className=$cls" | grep -q 'traefik.io/v1alpha1' && echo traefik || echo nginx)"
+  oper="$(opctl --set-string "operator.ingress.className=$cls" | sed 's/.*value: "\(.*\)"/\1/' | tr -d ' ')"
+  check "operator and octo-mesh derive the same controller for class '$cls' ($mesh)" test "$mesh" = "$oper"
+  if [ "$mesh" = traefik ]; then
+    renders_fail "traefik: activatorEnabled fails for class '$cls'" "activatorEnabled needs ingress-nginx" render --set-string "ingress.className=$cls" --set services.communication.activatorEnabled=true
+  fi
+done
 for bad in traefk haproxy 'nginx traefik'; do
   renders_fail "operator: controller '$bad' fails"            "operator.ingress.controller" op --set-string "operator.ingress.controller=$bad"
 done
@@ -1865,5 +1901,9 @@ PDMSG="services.communication.progressDeadlineSeconds must be a whole number of 
 for v in 0 -1 3601 1.5 '"1500"' true '[1500]'; do
 renders_fail "progress deadline: $v fails" "$PDMSG" render --set-json "services.communication.progressDeadlineSeconds=$v"
 done
+
+# AB#11834: every values key of the charts that renders a routed host is a key the controller reads
+# (host-key-contract.sh, rules in workload-host-key-rule.txt).
+bash "$CHART/tests/host-key-contract.sh" || fail=1
 
 exit $fail

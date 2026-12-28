@@ -33,12 +33,20 @@
 {{- if trim . }}{{- $entryPoints = append $entryPoints (trim .) }}{{- end }}
 {{- end }}
 {{- /*
-  router.tls on the Ingress (Traefik reads it as a Go bool: true, 1, t, in any case) makes the Ingress router TLS-only.
-  The plain-HTTP CORS copy would then be the only route that serves an allowlisted Origin over plain HTTP (tokens in
-  clear text): it is left out, so such a request finds no router (404), as one without Origin does (AB#10485). The
-  plain-HTTP /metrics guard stays: it only ever answers 404.
+  router.tls on the Ingress (Traefik reads it as a Go bool: true, True, TRUE, 1, t, T) makes the Ingress router
+  TLS-only, and so does any router.tls.* sub-key (certresolver, options, domains.*): Traefik builds a TLS router config
+  from each of them. The plain-HTTP CORS copy would then be the only route that serves an allowlisted Origin over plain
+  HTTP (tokens in clear text): it is left out, so such a request finds no router (404), as one without Origin does
+  (AB#10485). Fail closed: router.tls itself with a true value (lower-cased first, so a mixed case such as tRuE counts
+  too), or any router.tls.* key with a non-empty value, counts as TLS-only. The plain-HTTP /metrics guard stays: it
+  only ever answers 404.
 */}}
 {{- $routerTls := has (index $annotations "traefik.ingress.kubernetes.io/router.tls" | default "" | toString | trim | lower) (list "true" "1" "t") }}
+{{- range $key, $value := $annotations }}
+{{- if and (hasPrefix "traefik.ingress.kubernetes.io/router.tls." (toString $key)) (ne (toString $value | trim) "") }}
+{{- $routerTls = true }}
+{{- end }}
+{{- end }}
 {{- $corsCopies := list false }}
 {{- if not $routerTls }}
 {{- $corsCopies = list false true }}

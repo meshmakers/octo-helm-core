@@ -4,9 +4,10 @@
 
 ### Fixed (AB#10485, security)
 - **octo-mesh, Traefik: no plain-HTTP CORS route when the Ingress router is TLS-only.** With
-  `traefik.ingress.kubernetes.io/router.tls` true (`true`, `1`, `t`, any case) on the Ingress, `<release>-cors-http`
-  is no longer rendered: it would have been the only router serving an allowlisted Origin over plain HTTP. The
-  plain-HTTP `/metrics` guard stays (it only answers 404).
+  `traefik.ingress.kubernetes.io/router.tls` true (`true`, `True`, `TRUE`, `1`, `t`, `T`; a mixed case such as `tRuE`
+  counts too, fail closed) or any `router.tls.*` sub-key with a value (`certresolver`, `options`, `domains.*`) on the
+  Ingress, `<release>-cors-http` is no longer rendered: it would have been the only router serving an allowlisted
+  Origin over plain HTTP. The plain-HTTP `/metrics` guard stays (it only answers 404).
 - **octo-mesh, Traefik: the `/metrics` guard and the CORS allowlist also hold on plain HTTP.** The guard and CORS
   IngressRoutes are rendered a second time without `tls` (`<release>-metrics-guard-http`, `<release>-cors-http`):
   Traefik serves a route with a `tls` block on TLS only, while the Ingress router also serves the `web` entry point,
@@ -17,7 +18,12 @@
   leaves out under Traefik; the flag would do nothing. It stays available with ingress-nginx.
 - **octo-mesh-communication-operator: `operator.ingress.controller`, always rendered as
   `OPERATOR__INGRESS__CONTROLLER`.** Explicit `nginx` or `traefik`, or derived from `operator.ingress.className` as
-  the octo-mesh chart does; any other value fails the render (a typo no longer reaches the operator).
+  the octo-mesh chart does; any other value fails the render (a typo no longer reaches the operator). Also with
+  `operator.ingress: {}` or `null` (then `nginx`).
+- **Render tests: AB#11834 host-key contract.** `src/octo-mesh/tests/host-key-contract.sh` (run by `render-tests.sh`)
+  sets every string value of octo-mesh, octo-mesh-demo-app and octo-mesh-schema-provider to a sentinel host and fails
+  when a key the communication controller does not read as a host (`tests/workload-host-key-rule.txt`, mirrored from
+  its `WorkloadHostnameClaims.cs`) puts a host into an Ingress or IngressRoute.
 
 ### Added (AB#10485, security)
 - **octo-mesh: Traefik variant of the ingress, without configuration snippets.** New value `ingress.controller`

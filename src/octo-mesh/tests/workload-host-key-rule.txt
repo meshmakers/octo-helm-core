@@ -1,0 +1,18 @@
+# AB#11834: the values keys the communication controller reads as hosts (hostname claim check).
+#
+# Kept in sync by hand with the name rule of the controller:
+#   octo-communication-controller-services, src/CommunicationControllerServices/Services/WorkloadHostnameClaims.cs
+#   (OverridePathShape.Of: a key ending in publicUri and the keys of an ingress section; IsUnreadHostKey: a key name
+#   that contains "host" or "domain", and previewIngress; IsAlwaysRefusedHostKey: previewIngress and the host keys of a
+#   tailscale section).
+# The controller refuses a foreign host in such a key, and it refuses a key that looks like a host key but is not read
+# (fail closed). host-key-contract.sh renders each chart with a sentinel host in every string value and fails when a key
+# that matches none of the rules below puts a host into an Ingress or IngressRoute: a new host key in a chart then fails
+# this test until the controller reads it and this file names it. Change both together.
+#
+# One extended regular expression per line, matched case-insensitively against the dotted values path
+# (e.g. services.identity.publicUri). Lines starting with # are comments.
+(^|\.)publicuri$
+(^|\.)[^.]*host[^.]*$
+(^|\.)[^.]*domain[^.]*$
+(^|\.)previewingress(\.|$)
