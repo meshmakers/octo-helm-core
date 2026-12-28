@@ -312,6 +312,12 @@ operator:
   # override individual annotations.
   ingress:
     className: ""
+    # AB#10485: nginx or traefik - the ingress controller the workload Ingresses are written for. Empty derives it
+    # from className (a class name containing "traefik" means Traefik, any other ingress-nginx), the same rule as
+    # the octo-mesh chart's ingress.controller. Always rendered as OPERATOR__INGRESS__CONTROLLER; any other value
+    # fails the render. With traefik the operator leaves nginx.ingress.kubernetes.io/* annotations out of every
+    # workload (the HTTP activator's default-backend included, which therefore works only with ingress-nginx).
+    controller: ""
     clusterIssuer: ""
     # tls: true / false — leave unset to keep the chart default.
     tls: ""

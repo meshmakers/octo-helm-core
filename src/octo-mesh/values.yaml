@@ -941,6 +941,9 @@ services:
     # service (plus a proxy-read-timeout above the wake budget, since the cluster
     # default of 60s cuts the hold short). Without that annotation nothing routes
     # here and the flag does nothing.
+    # AB#10485: ingress-nginx only for now. With ingress.controller traefik (or a Traefik class name)
+    # activatorEnabled: true fails the render: Traefik has no default-backend annotation and the
+    # operator leaves the nginx annotations out of workloads under Traefik.
     activatorEnabled: false
     # Mode of the user-token tenant gate (AB#6834, AB#6728): what happens when a user token
     # issued for tenant A calls a route of tenant B. Rendered as

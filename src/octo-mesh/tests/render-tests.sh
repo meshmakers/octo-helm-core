@@ -287,7 +287,15 @@ check "traefik: guard route per host (5x)"                   test "$(grep -cF 'P
 check "traefik: guard route for the identity host"           grep -qF 'Host(`connect.example.test`) && PathRegexp(`(?i)^/+metrics(/.*)?$`)' <<<"$OUT"
 check "traefik: guard priority above the CORS routes"        grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
 check "traefik: guard uses TLS secret of the release"        grep -qF 'secretName: t-octo-mesh' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
-check "traefik: Traefik objects carry the ingress class"     test "$(grep -c 'kubernetes.io/ingress.class: traefik' <<<"$OUT")" = 3
+# Plain HTTP: the Ingress router also serves the web entry point, a route with tls only TLS. The guard exists a
+# second time without tls, so http://<host>/metrics is refused as well (must-fix of octo-helm-core#80).
+check "traefik: plain-HTTP guard route per host (5x)"        test "$(grep -cF 'PathRegexp(`(?i)^/+metrics(/.*)?$`)' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)")" = 5
+check "traefik: plain-HTTP guard has no tls block"           bash -c '! grep -q "tls:" <<<"$0"' "$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+check "traefik: plain-HTTP guard uses the 404 middleware (5x)" test "$(grep -cF -- '- name: t-octo-mesh-metrics-guard' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)")" = 5
+check "traefik: plain-HTTP guard has the guard priority"     grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+check "traefik: plain-HTTP guard for the identity host"      grep -qF 'Host(`connect.example.test`) && PathRegexp' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+check "traefik: every guard host has an HTTPS and an HTTP route" test "$(grep -cF 'PathRegexp(`(?i)^/+metrics(/.*)?$`)' <<<"$OUT")" = 10
+check "traefik: Traefik objects carry the ingress class"     test "$(grep -c 'kubernetes.io/ingress.class: traefik' <<<"$OUT")" = 4
 check "traefik: default renders no CORS route or header"     bash -c '! grep -qE "Access-Control-Allow|t-octo-mesh-cors" <<<"$0"' "$OUT"
 check "traefik: no Traefik CORS fields (they answer every preflight)" bash -c '! grep -q "accessControl" <<<"$0"' "$OUT"
 OUT="$(render -n octo --set ingress.controller=traefik --set ingress.className=public)"
@@ -324,6 +332,57 @@ check "traefik: Vary: Origin"                                grep -qF 'Vary: "Or
 check "traefik: second origin with port"                     grep -qF 'Access-Control-Allow-Origin: "https://admin.example.test:8443"' <<<"$(kd Middleware t-octo-mesh-cors-1)"
 check "traefik: allowlist never reflects or allows credentials" bash -c '! grep -qiE "http_origin|Allow-Credentials|accessControl" <<<"$0"' "$OUT"
 check "traefik: guard outranks the CORS routes"              grep -qF 'priority: 50000' <<<"$(kd IngressRoute t-octo-mesh-cors)"
+check "traefik: plain-HTTP CORS route per host and origin (10x)" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10
+check "traefik: plain-HTTP CORS routes have no tls block"    bash -c '! grep -q "tls:" <<<"$0"' "$(kd IngressRoute t-octo-mesh-cors-http)"
+check "traefik: plain-HTTP CORS routes carry body size and own middleware (10x each)" \
+  test "$(grep -cF 'name: t-octo-mesh-body-size' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")/$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10/10
+# router.tls makes the Ingress TLS-only: no plain-HTTP CORS route may serve an allowlisted Origin over HTTP (AB#10485,
+# Kassandra round 1); the plain-HTTP /metrics guard (404 only) stays.
+for tlsval in true True TRUE 1 t; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: router.tls=$tlsval renders"                   grep -qF 'kind: IngressRoute' <<<"$OUT"
+  check "traefik: router.tls=$tlsval: no plain-HTTP CORS route"  test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: router.tls=$tlsval: TLS CORS route kept (10x)" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+  check "traefik: router.tls=$tlsval: plain-HTTP guard kept"     grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+done
+# Any router.tls.* sub-key also makes Traefik's Ingress router TLS-only (Tyr medium on 9f790e15): certresolver alone,
+# options alone, domains.* alone - each leaves the plain-HTTP CORS copy out (fail closed).
+for tlskey in 'router\.tls\.certresolver=le' 'router\.tls\.options=octo-tls@kubernetescrd' 'router\.tls\.domains\.0\.main=example\.test' 'router\.tls\.domains\.0\.sans=a\.example\.test'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$tlskey" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: $tlskey alone: no plain-HTTP CORS route"      test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: $tlskey alone: TLS CORS route kept (10x)"     test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+  check "traefik: $tlskey alone: plain-HTTP guard kept"         grep -qF 'priority: 100000' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
+done
+for tlsval in tRuE T; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: router.tls=$tlsval (mixed case, fail closed): no plain-HTTP CORS route" test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+done
+# Traefik matches the annotation key after its prefix case-insensitively (Ariadne run 14, Traefik v3.8.3 on kind:
+# Router.TLS=true makes the Ingress TLS-only), so a mixed-case key also leaves the plain-HTTP CORS copy out.
+for tlskey in 'Router\.TLS=true' 'router\.TLS\.certResolver=x' 'ROUTER\.TLS\.CERTRESOLVER=x'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$tlskey" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: key $tlskey renders"                          grep -qF 'kind: IngressRoute' <<<"$OUT"
+  check "traefik: key $tlskey (mixed case): no plain-HTTP CORS route" test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: key $tlskey: TLS CORS route kept (5x)"        test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 5
+done
+for tlskey in 'router\.TLS\.certResolver=x' 'ROUTER\.TLS\.CERTRESOLVER=x'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$tlskey" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: key $tlskey: TLS CORS route uses the cert resolver" grep -qF 'certResolver: x' <<<"$(kd IngressRoute t-octo-mesh-cors)"
+done
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver=' --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+check "traefik: empty router.tls.certresolver keeps the plain-HTTP CORS route" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 5
+# AB#11834 frozen case "server-alias or *-snippet at any depth": under Traefik no such annotation reaches any rendered
+# object of octo-mesh (the nginx keys are dropped). The controller refuses them in workload values:
+# ServerAliasOrSnippet_AtAnyDepth_InValuesYaml_IsRefused / _ByOverridePath_IsRefused (WorkloadHostnameClaimGuardTests).
+for ann in server-snippet configuration-snippet auth-snippet stream-snippet server-alias; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.nginx\.ingress\.kubernetes\.io/$ann=evil.example.test")"
+  check "traefik: nginx $ann annotation reaches no rendered object" bash -c '! grep -qE "(snippet|server-alias)" <<<"$0"' "$OUT"
+done
+for tlsval in false 0; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: router.tls=$tlsval keeps the plain-HTTP CORS route" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10
+done
+OUT="$TOUT"
 for bad in '*' 'https://*.example.test' 'https://a.example.test/path' 'https://x`)||Host(`y' 'studio.example.test'; do
   renders_fail "traefik: allowlist rejects '$bad'"            "must be an exact origin" render --set ingress.className=traefik --set-string "ingress.cors.allowedOrigins[0]=$bad"
 done
@@ -334,7 +393,29 @@ OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.anno
 check "traefik: entry points carried over"                   grep -qF -- '- websecure' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
 check "traefik: cert resolver carried over"                  grep -qF 'certResolver: le' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard)"
 check "traefik: tlsExtra: no release secret on the route"    bash -c '! grep -q "secretName: t-octo-mesh" <<<"$0"' "$(kd IngressRoute t-octo-mesh-metrics-guard)"
+check "traefik: entry points carried over to the plain-HTTP guard" grep -qF -- '- websecure' <<<"$(kd IngressRoute t-octo-mesh-metrics-guard-http)"
 check "traefik: tlsExtra kept on the Ingress"                grep -qF 'secretName: wild' <<<"$(ing)"
+# Traefik reads router.* keys case-insensitively after the prefix (AB#10485, Ariadne run 14): a camelCase
+# router.EntryPoints puts the plain-HTTP CORS copy on websecure only, never on web; Router.Middlewares is carried to
+# the CORS routes and joined into the one lower-case key on the Ingress.
+for epkey in 'router\.EntryPoints' 'ROUTER\.ENTRYPOINTS'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$epkey=websecure" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: $epkey renders a plain-HTTP CORS copy to check"  grep -qF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: $epkey: plain-HTTP CORS copy on websecure only"  grep -qF -- '- websecure' <<<"$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: $epkey: no CORS route on web"                    bash -c '! grep -qE "^    - web$" <<<"$0"' "$(kd IngressRoute t-octo-mesh-cors-http)$(kd IngressRoute t-octo-mesh-cors)"
+done
+for mwkey in 'Router\.Middlewares' 'router\.MIDDLEWARES'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$mwkey=octo-auth@kubernetescrd" --set "ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}")"
+  check "traefik: $mwkey: CORS routes carry the own middleware (10x)"       test "$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 10
+  check "traefik: $mwkey: plain-HTTP CORS routes carry it too (10x)"        test "$(grep -cF 'name: "octo-auth@kubernetescrd"' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 10
+  check "traefik: $mwkey: one lower-case key on the Ingress, after the body size" grep -qF 'router.middlewares: octo-t-octo-mesh-body-size@kubernetescrd,octo-auth@kubernetescrd' <<<"$(ing)"
+  check "traefik: $mwkey: the mixed-case key is not left on the Ingress"    bash -c '! grep -qiE "router\.middlewares" <<<"$0" || test "$(grep -ciE "router\.middlewares" <<<"$0")" = 1' "$(ing)"
+done
+# HTTP activator (AB#4923) is wired through the nginx default-backend annotation: refused under Traefik, kept on nginx
+renders_fail "traefik: activatorEnabled fails the render"    "activatorEnabled needs ingress-nginx" render --set ingress.className=traefik --set services.communication.activatorEnabled=true
+renders_fail "traefik: activatorEnabled fails with ingress.controller=traefik" "activatorEnabled needs ingress-nginx" render --set ingress.controller=traefik --set ingress.className=public --set services.communication.activatorEnabled=true
+check "nginx: activatorEnabled still renders the flag"       grep -qF 'OCTO_COMMUNICATIONCONTROLLER__ACTIVATORENABLED' <<<"$(render --set services.communication.activatorEnabled=true)"
+check "traefik: activator off renders no flag"               bash -c '! grep -q "ACTIVATORENABLED" <<<"$0"' "$TOUT"
 OUT="$(render --set ingress.className=traefik --set ingress.enabled=false)"
 check "traefik: ingress disabled renders no Traefik object"  bash -c '! grep -q "traefik.io/v1alpha1" <<<"$0"' "$OUT"
 
@@ -1024,6 +1105,34 @@ renders_fail "operator: list as text fails"                    "services.communi
 renders_fail "operator: services as text fails"                "services must be a map" op --set services=x
 renders_fail "operator: services.communication as text fails"  "services.communication must be a map" op --set services.communication=x
 renders_fail "operator: Enforce without image registry fails"  "mode Enforce needs at least one entry in imageRegistries" op --set services.communication.workloadAllowList.mode=Enforce --set 'services.communication.workloadAllowList.helmRepositories[0]=https://example.test/c'
+# AB#10485: OPERATOR__INGRESS__CONTROLLER is always rendered, explicit or derived from className like the octo-mesh chart
+opctl() { op "$@" | grep -A1 'name: OPERATOR__INGRESS__CONTROLLER$' | grep -F 'value:'; }
+check "operator: controller default nginx (no class)"          grep -qF 'value: "nginx"' <<<"$(opctl)"
+check "operator: class nginx => controller nginx"              grep -qF 'value: "nginx"' <<<"$(opctl --set operator.ingress.className=nginx)"
+check "operator: class traefik => controller traefik"          grep -qF 'value: "traefik"' <<<"$(opctl --set operator.ingress.className=traefik)"
+check "operator: class traefik-canary => controller traefik"   grep -qF 'value: "traefik"' <<<"$(opctl --set operator.ingress.className=traefik-canary)"
+check "operator: explicit traefik with another class"          grep -qF 'value: "traefik"' <<<"$(opctl --set operator.ingress.className=public --set operator.ingress.controller=traefik)"
+check "operator: explicit nginx wins over a Traefik class"     grep -qF 'value: "nginx"' <<<"$(opctl --set operator.ingress.className=traefik-old --set operator.ingress.controller=nginx)"
+check "operator: explicit value is normalised (' Traefik ')"   grep -qF 'value: "traefik"' <<<"$(opctl --set-string 'operator.ingress.controller= Traefik ')"
+check "operator: controller rendered exactly once"             test "$(op | grep -c 'name: OPERATOR__INGRESS__CONTROLLER$')" = 1
+# Tyr (low, abuse case on 9f790e15): operator.ingress {} or null must not skip the variable (the operator would guess)
+check "operator: operator.ingress={} still renders controller nginx"   grep -qF 'value: "nginx"' <<<"$(opctl --set-json 'operator.ingress={}')"
+check "operator: operator.ingress=null still renders controller nginx" grep -qF 'value: "nginx"' <<<"$(opctl --set-json 'operator.ingress=null')"
+check "operator: operator.ingress=null renders it exactly once"        test "$(op --set-json 'operator.ingress=null' | grep -c 'name: OPERATOR__INGRESS__CONTROLLER$')" = 1
+# Tyr (abuse case on 9f790e15): the activator refusal follows the octo-mesh chart's controller; both charts must derive
+# the same controller from the same class name (any case), so a cluster that sets the class name in both charts cannot
+# end up with the operator on Traefik and octo-mesh on nginx (activatorEnabled would then stay inert).
+for cls in traefik Traefik TRAEFIK-canary my-traefik nginx public ""; do
+  mesh="$(render --set-string "ingress.className=$cls" | grep -q 'traefik.io/v1alpha1' && echo traefik || echo nginx)"
+  oper="$(opctl --set-string "operator.ingress.className=$cls" | sed 's/.*value: "\(.*\)"/\1/' | tr -d ' ')"
+  check "operator and octo-mesh derive the same controller for class '$cls' ($mesh)" test "$mesh" = "$oper"
+  if [ "$mesh" = traefik ]; then
+    renders_fail "traefik: activatorEnabled fails for class '$cls'" "activatorEnabled needs ingress-nginx" render --set-string "ingress.className=$cls" --set services.communication.activatorEnabled=true
+  fi
+done
+for bad in traefk haproxy 'nginx traefik'; do
+  renders_fail "operator: controller '$bad' fails"            "operator.ingress.controller" op --set-string "operator.ingress.controller=$bad"
+done
 check "operator: a prefixed allowlist annotation key still renders" bash -c 'helm template o "$0" --set operator.authUri=https://connect.example.test --set-string "podAnnotations.haproxy\.org/allowlist=10.0.0.0/8" >/dev/null' "$TMP/octo-mesh-communication-operator"
 renders_fail "operator: http helm repository fails"            "helmRepositories[0] must be an absolute URL with https" op --set 'services.communication.workloadAllowList.helmRepositories[0]=http://example.test/charts'
 renders_fail "octo-mesh: http helm repository fails"           "helmRepositories[0] must be an absolute URL with https" render --set 'services.communication.workloadAllowList.helmRepositories[0]=http://example.test/charts'
@@ -1820,5 +1929,9 @@ PDMSG="services.communication.progressDeadlineSeconds must be a whole number of 
 for v in 0 -1 3601 1.5 '"1500"' true '[1500]'; do
 renders_fail "progress deadline: $v fails" "$PDMSG" render --set-json "services.communication.progressDeadlineSeconds=$v"
 done
+
+# AB#11834: every values key of the charts that renders a routed host is a key the controller reads
+# (host-key-contract.sh, rules in workload-host-key-rule.txt).
+bash "$CHART/tests/host-key-contract.sh" || fail=1
 
 exit $fail

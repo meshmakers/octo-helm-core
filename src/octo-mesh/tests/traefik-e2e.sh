@@ -4,7 +4,9 @@
 # body size limit (AB#6174), no configuration snippet. Not part of CI (needs Docker, kind, kubectl, helm, curl,
 # openssl, python3). The cluster has its own kubeconfig file and no host ports; it is deleted at the end unless
 # KEEP=1. Usage: src/octo-mesh/tests/traefik-e2e.sh  (TRAEFIK_CHART_VERSION / TRAEFIK_IMAGE_TAG pick the Traefik
-# under test; default chart 43.4.0 = Traefik v3.8.3; the objects need v3.6.2 or later).
+# under test; default chart 43.4.0 = Traefik v3.8.3; the objects need v3.6.2 or later; chart 43.4.0 needs v3.7.0+, so
+# test v3.6.2 with TRAEFIK_CHART_VERSION=37.4.0 TRAEFIK_IMAGE_TAG=v3.6.2). Plain HTTP (web entry point) is checked
+# too: the Traefik under test does not redirect web to websecure, as a cluster Traefik may not.
 set -uo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
 CLUSTER="${CLUSTER:-octo-traefik-e2e}"
@@ -113,7 +115,7 @@ print(len(keep), "objects")
 PY
 kubectl -n octo apply -f "$S/e2e-objects.yaml" >/dev/null || { echo "FAIL - apply"; exit 1; }
 
-kubectl -n traefik port-forward svc/traefik 18443:443 >/dev/null 2>&1 &
+kubectl -n traefik port-forward svc/traefik 18443:443 18080:80 >/dev/null 2>&1 &
 PF=$!
 for i in $(seq 1 30); do curl -sk -o /dev/null https://127.0.0.1:18443/ && break; sleep 1; done
 sleep 3  # let Traefik pick up the routes
@@ -149,6 +151,22 @@ C="$(hdrs communication.example.test /x -H 'Origin: https://studio.example.test'
 check "no listener: 502 with ACAO"            bash -c 'grep -q "^HTTP/[0-9.]* 502" <<<"$0" && grep -qi "^access-control-allow-origin: https://studio.example.test" <<<"$0"' "$C"
 D="$(hdrs bots.example.test /x)"
 check "no endpoint, no Origin: no ACAO"       bash -c '! grep -qi "^access-control-allow-origin" <<<"$0"' "$D"
+
+head -c 2048 /dev/zero > "$S/big.bin"
+echo "# AC2 plain HTTP (web entry point, no redirect in this Traefik): the same guard and allowlist"
+hcode() { curl -s -o /dev/null -w '%{http_code}' --resolve "$1:18080:127.0.0.1" "${@:3}" "http://$1:18080$2"; }
+hhdrs() { curl -s -D - -o /dev/null --resolve "$1:18080:127.0.0.1" "${@:3}" "http://$1:18080$2"; }
+check "http: / reaches the app (200)"         test "$(hcode $H /)" = 200
+for p in /metrics /metrics/ /Metrics //metrics /%6Detrics; do
+  check "http: $p answers 404"                 test "$(hcode $H "$p" --path-as-is)" = 404
+done
+check "http: /metrics on assets host: 404"    test "$(hcode assets.example.test /metrics)" = 404
+check "http: /metrics with allowlisted Origin: 404" test "$(hcode $H /metrics -H 'Origin: https://studio.example.test')" = 404
+HB="$(hhdrs bots.example.test /x -H 'Origin: https://studio.example.test')"
+check "http: no endpoint: 503 with ACAO"      bash -c 'grep -q "^HTTP/[0-9.]* 503" <<<"$0" && grep -qi "^access-control-allow-origin: https://studio.example.test" <<<"$0"' "$HB"
+HO="$(hhdrs $H /x -H 'Origin: https://evil.example.test')"
+check "http: other origin not reflected"      bash -c '! grep -qi "evil" <<<"$0"' "$HO"
+check "http: 2048 B body with allowlisted Origin: 413" test "$(hcode $H /up -X POST --data-binary @"$S/big.bin" -H 'Origin: https://studio.example.test')" = 413
 
 echo "# AC3 body size (proxyBodySize=1k)"
 head -c 1000 /dev/zero > "$S/small.bin"; head -c 2048 /dev/zero > "$S/big.bin"

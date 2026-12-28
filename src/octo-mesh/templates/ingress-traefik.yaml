@@ -28,16 +28,42 @@
 {{- with .Values.ingress.className }}
 {{- $classAnnotation = dict "kubernetes.io/ingress.class" (toString .) }}
 {{- end }}
+{{- $router := include "octo-mesh.traefik-router-annotations" $annotations | fromJson }}
 {{- $entryPoints := list }}
-{{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.entrypoints" | default "" | toString)) }}
+{{- range (splitList "," (index $router "traefik.ingress.kubernetes.io/router.entrypoints" | default "" | toString)) }}
 {{- if trim . }}{{- $entryPoints = append $entryPoints (trim .) }}{{- end }}
+{{- end }}
+{{- /*
+  router.tls on the Ingress (Traefik reads it as a Go bool: true, True, TRUE, 1, t, T) makes the Ingress router
+  TLS-only, and so does any router.tls.* sub-key (certresolver, options, domains.*): Traefik builds a TLS router config
+  from each of them. The plain-HTTP CORS copy would then be the only route that serves an allowlisted Origin over plain
+  HTTP (tokens in clear text): it is left out, so such a request finds no router (404), as one without Origin does
+  (AB#10485). Fail closed: router.tls itself with a true value (lower-cased first, so a mixed case such as tRuE counts
+  too), or any router.tls.* key with a non-empty value, counts as TLS-only. Traefik matches the part of the key after
+  the annotation prefix case-insensitively (Router.TLS, router.TLS.certResolver), so every router.* key (also
+  entrypoints and middlewares) is read through octo-mesh.traefik-router-annotations, lower-cased. The plain-HTTP
+  /metrics guard stays: it only ever answers 404.
+*/}}
+{{- $routerTls := false }}
+{{- range (splitList "," (index $router "traefik.ingress.kubernetes.io/router.tls" | default "" | toString)) }}
+{{- if has (trim . | lower) (list "true" "1" "t") }}{{- $routerTls = true }}{{- end }}
+{{- end }}
+{{- range $key, $value := $router }}
+{{- if and (hasPrefix "traefik.ingress.kubernetes.io/router.tls." $key) (ne (toString $value) "") }}
+{{- $routerTls = true }}
+{{- end }}
+{{- end }}
+{{- $certResolver := index (splitList "," (index $router "traefik.ingress.kubernetes.io/router.tls.certresolver" | default "" | toString)) 0 | trim }}
+{{- $corsCopies := list false }}
+{{- if not $routerTls }}
+{{- $corsCopies = list false true }}
 {{- end }}
 {{- $tls := dict }}
 {{- if not .Values.ingress.tlsExtra }}
 {{- $_ := set $tls "secretName" $fullName }}
 {{- end }}
-{{- with index $annotations "traefik.ingress.kubernetes.io/router.tls.certresolver" }}
-{{- $_ := set $tls "certResolver" (toString .) }}
+{{- with $certResolver }}
+{{- $_ := set $tls "certResolver" . }}
 {{- end }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
@@ -55,13 +81,21 @@ spec:
     sourceRange:
       - 255.255.255.255/32
     rejectStatusCode: 404
+{{- /*
+  The guard and the CORS routes exist twice: once with tls (HTTPS routers) and once without, named -http (plain-HTTP
+  routers). Traefik serves an IngressRoute that has a tls block on TLS only, while the Ingress router of
+  templates/ingress.yaml also serves plain HTTP (web entry point). Without the -http copy, http://<host>/metrics would
+  reach the service unguarded, and ingress-generated 502/503 on HTTP would carry no CORS header, on every cluster whose
+  Traefik does not redirect web to websecure.
+*/}}
+{{- range $plain := list false true }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: {{ $fullName }}-metrics-guard
+  name: {{ $fullName }}-metrics-guard{{ if $plain }}-http{{ end }}
   labels:
-    {{- include "octo-mesh.labels" . | nindent 4 }}
+    {{- include "octo-mesh.labels" $global | nindent 4 }}
   {{- with $classAnnotation }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -72,7 +106,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   routes:
-  {{- range $key, $svc := .Values.services }}
+  {{- range $key, $svc := $global.Values.services }}
   {{- if .deploy }}
   - kind: Rule
     match: {{ printf "Host(`%s`) && PathRegexp(`(?i)^/+metrics(/.*)?$`)" (.publicUri | replace "https://" "" | trimSuffix "/") | quote }}
@@ -84,8 +118,11 @@ spec:
       port: {{ $svcPort }}
   {{- end }}
   {{- end }}
+  {{- if not $plain }}
   tls:
     {{- toYaml $tls | nindent 4 }}
+  {{- end }}
+{{- end }}
 {{- if $bodyBytes }}
 ---
 apiVersion: traefik.io/v1alpha1
@@ -123,13 +160,14 @@ spec:
       Access-Control-Allow-Origin: {{ $origin | quote }}
       Vary: "Origin"
 {{- end }}
+{{- range $plain := $corsCopies }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: {{ $fullName }}-cors
+  name: {{ $fullName }}-cors{{ if $plain }}-http{{ end }}
   labels:
-    {{- include "octo-mesh.labels" . | nindent 4 }}
+    {{- include "octo-mesh.labels" $global | nindent 4 }}
   {{- with $classAnnotation }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -140,7 +178,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   routes:
-  {{- range $key, $svc := .Values.services }}
+  {{- range $key, $svc := $global.Values.services }}
   {{- if .deploy }}
   {{- $host := .publicUri | replace "https://" "" | trimSuffix "/" }}
   {{- range $index, $origin := $origins }}
@@ -152,7 +190,7 @@ spec:
     {{- if $bodyBytes }}
     - name: {{ $fullName }}-body-size
     {{- end }}
-    {{- range (splitList "," (index $annotations "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString)) }}
+    {{- range (splitList "," (index $router "traefik.ingress.kubernetes.io/router.middlewares" | default "" | toString)) }}
     {{- if trim . }}
     - name: {{ trim . | quote }}
     {{- end }}
@@ -163,7 +201,10 @@ spec:
   {{- end }}
   {{- end }}
   {{- end }}
+  {{- if not $plain }}
   tls:
     {{- toYaml $tls | nindent 4 }}
+  {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
