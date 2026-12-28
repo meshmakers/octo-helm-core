@@ -12,7 +12,8 @@
 # default writer mode of the runtime engine, operator node read guard mode and caps.
 # Blueprint catalog variables on the communication controller (AB#6550).
 # Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
-# Bot fixup scripts switch (AB#10868). Traefik ingress variant (AB#10485).
+# Bot fixup scripts switch (AB#10868).
+# Deployment progress deadline per service (AB#11825). Traefik ingress variant (AB#10485).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
 CHART="$(cd "$(dirname "$0")/.." && pwd)"
@@ -1793,5 +1794,31 @@ done
 renders_fail "operator: E12 a host repository with operator.imageRegistry set fails" "$HOSTMSG" tir op "$DILOS" --set "$TI.imageRegistries[0]=$ACR" --set "operator.imageRegistry=$ACR"
 check "operator: E12 a host-less repository with operator.imageRegistry set still renders" tir op "meshmakers/fda-seen-adapter" --set "operator.imageRegistry=docker.mm.cloud"
 rm -f "$TIF"
+
+# 43. AB#11825: services.<name>.progressDeadlineSeconds -> Deployment spec.progressDeadlineSeconds, only when set
+pd_doc() { # pd_doc <rendered> <deployment name suffix>: prints the Deployment document of that service
+  awk -v n="$2" 'BEGIN{RS="\n---\n"} /\nkind: Deployment\n/ && $0 ~ ("\n  name: t-" n "\n") {print}' <<<"$1"
+}
+OUT="$(render)"
+check "progress deadline: default renders no progressDeadlineSeconds" test "$(grep -c 'progressDeadlineSeconds' <<<"$OUT")" = 0
+OUT="$(render --set services.communication.progressDeadlineSeconds=1500)"
+check "progress deadline: set on communication renders it once" test "$(grep -c 'progressDeadlineSeconds' <<<"$OUT")" = 1
+check "progress deadline: it sits in the communication controller Deployment spec" grep -qx '  progressDeadlineSeconds: 1500' <<<"$(pd_doc "$OUT" communication-controller-services)"
+check "progress deadline: identity stays without it" test "$(grep -c 'progressDeadlineSeconds' <<<"$(pd_doc "$OUT" identity-services)")" = 0
+PDF="$(mktemp)"
+printf 'services:\n  identity:\n    progressDeadlineSeconds: 900\n  assetRepository:\n    progressDeadlineSeconds: 901\n  bot:\n    progressDeadlineSeconds: 902\n  communication:\n    progressDeadlineSeconds: 903\n  platformServices:\n    progressDeadlineSeconds: 904\n' >"$PDF"
+OUT="$(render -f "$PDF")"
+check "progress deadline: values file (YAML number) sets every service on its own (5x)" test "$(grep -c '^  progressDeadlineSeconds: 90[0-4]$' <<<"$OUT")" = 5
+check "progress deadline: identity gets its own value" grep -qx '  progressDeadlineSeconds: 900' <<<"$(pd_doc "$OUT" identity-services)"
+check "progress deadline: platform services get their own value" grep -qx '  progressDeadlineSeconds: 904' <<<"$(pd_doc "$OUT" platform-services)"
+rm -f "$PDF"
+OUT="$(render --set-json 'services.communication.progressDeadlineSeconds=null')"
+check "progress deadline: null keeps the Kubernetes default (not rendered)" test "$(grep -c 'progressDeadlineSeconds' <<<"$OUT")" = 0
+check "progress deadline: lower bound 1 renders" grep -q '^  progressDeadlineSeconds: 1$' <<<"$(render --set services.communication.progressDeadlineSeconds=1)"
+check "progress deadline: upper bound 3600 renders" grep -q '^  progressDeadlineSeconds: 3600$' <<<"$(render --set services.communication.progressDeadlineSeconds=3600)"
+PDMSG="services.communication.progressDeadlineSeconds must be a whole number of seconds from 1 to 3600"
+for v in 0 -1 3601 1.5 '"1500"' true '[1500]'; do
+renders_fail "progress deadline: $v fails" "$PDMSG" render --set-json "services.communication.progressDeadlineSeconds=$v"
+done
 
 exit $fail

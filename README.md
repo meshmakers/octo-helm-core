@@ -764,6 +764,14 @@ Until the event hub no longer needs exclusive command queues, the chart shortens
 - **Faster Ready detection**: startup probe every 2 s (300 tries = the former 600 s budget) and readiness probe
   every 3 s with 10 failures (30 s tolerance as before) instead of 5 s / 10 s.
 
+- **Progress deadline** (`services.<key>.progressDeadlineSeconds`, default unset, AB#11825): renders
+  `spec.progressDeadlineSeconds` on that service's Deployment only when it is set, a whole number of seconds from 1
+  to 3600 (anything else fails the render; `null` = unset). Unset, Kubernetes keeps its default of 600 s, and a
+  rollout whose pod needs longer to become Ready (a slow tenant initialization keeps `/healthz/ready` at 503) is
+  reported as `Progress deadline exceeded`, which fails `helm upgrade --wait` and `kubectl rollout status` although
+  the pod becomes Ready later. Set it above the time a slow but healthy start needs, and keep the helm `--timeout`
+  of the CD at or above it.
+
 The application start itself is not shortened by the chart: the shared startup initialisation
 (`DefaultConfigurationInitializationService` in `octo-common-services`) checks CK model upgrades, migrations and
 bootstrap blueprints for every tenant before the host starts listening, so the time grows with the number of tenants.

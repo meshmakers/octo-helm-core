@@ -500,6 +500,10 @@ services:
       # Overrides the image tag whose default is the chart appVersion.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
@@ -687,6 +691,10 @@ services:
       # Overrides the image tag whose default is the chart appVersion.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
@@ -755,6 +763,10 @@ services:
       # Overrides the image tag whose default is the chart appVersion.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
@@ -1037,6 +1049,10 @@ services:
       # Overrides the image tag whose default is the chart appVersion.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
@@ -1111,6 +1127,10 @@ services:
       # Overrides the image tag whose default is the chart appVersion.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
@@ -1196,6 +1216,10 @@ services:
       # Overrides the image tag whose default is the chart appVersion.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
@@ -1254,6 +1278,10 @@ services:
       # promotion runbook.
       tag: ""
     replicaCount: 1
+    # AB#11825: Deployment progress deadline in whole seconds (1-3600). Unset or null = Kubernetes default 600 s.
+    # Set it above the time a slow but healthy start needs to become Ready (startup probe budget plus readiness),
+    # and keep the helm --timeout of the CD at or above it. Example: progressDeadlineSeconds: 1500
+    progressDeadlineSeconds: null
     podAnnotations: {}
     podLabels: {}
     pod:
