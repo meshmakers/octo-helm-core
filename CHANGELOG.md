@@ -101,7 +101,9 @@
   The pod names the account in `serviceAccountName` and in the deprecated `serviceAccount`, so that a rollback to an
   earlier chart removes both and does not leave the pod on a deleted account.
   On ServiceAccounts the role now grants `get`, `list`, `watch`, `create`, `update`, `patch` and `delete` instead of
-  `*`, in both scopes, so the operator can no longer impersonate ServiceAccounts.
+  `*`, in both scopes. Only the `impersonate` verb is removed: the `*` on Secrets still lets the operator mint a token
+  for any ServiceAccount in its scope (with `rbac.scope: cluster`, of every namespace) through a Secret of type
+  `kubernetes.io/service-account-token`, which is the same reach the `impersonate` verb gave.
   **Breaking:** whatever else used the rights of `default` in the operator's namespace loses them, and a role binding
   created by hand for the operator must name the new account. Image pull secrets attached to `default` no longer reach the
   operator pod (use `imagePullSecrets`). Roll out together with the operator version that refuses workloads naming a
