@@ -38,13 +38,23 @@
   from each of them. The plain-HTTP CORS copy would then be the only route that serves an allowlisted Origin over plain
   HTTP (tokens in clear text): it is left out, so such a request finds no router (404), as one without Origin does
   (AB#10485). Fail closed: router.tls itself with a true value (lower-cased first, so a mixed case such as tRuE counts
-  too), or any router.tls.* key with a non-empty value, counts as TLS-only. The plain-HTTP /metrics guard stays: it
-  only ever answers 404.
+  too), or any router.tls.* key with a non-empty value, counts as TLS-only. Traefik matches the part of the key after
+  the annotation prefix case-insensitively (Router.TLS, router.TLS.certResolver), so the keys are compared lower-cased
+  (also the prefix: a mixed-case prefix Traefik ignores only drops the plain-HTTP copy, fail closed). The plain-HTTP
+  /metrics guard stays: it only ever answers 404.
 */}}
-{{- $routerTls := has (index $annotations "traefik.ingress.kubernetes.io/router.tls" | default "" | toString | trim | lower) (list "true" "1" "t") }}
+{{- $routerTls := false }}
+{{- $certResolver := "" }}
 {{- range $key, $value := $annotations }}
-{{- if and (hasPrefix "traefik.ingress.kubernetes.io/router.tls." (toString $key)) (ne (toString $value | trim) "") }}
+{{- $lowerKey := toString $key | lower }}
+{{- if and (eq $lowerKey "traefik.ingress.kubernetes.io/router.tls") (has (toString $value | trim | lower) (list "true" "1" "t")) }}
 {{- $routerTls = true }}
+{{- end }}
+{{- if and (hasPrefix "traefik.ingress.kubernetes.io/router.tls." $lowerKey) (ne (toString $value | trim) "") }}
+{{- $routerTls = true }}
+{{- end }}
+{{- if and (eq $lowerKey "traefik.ingress.kubernetes.io/router.tls.certresolver") (ne (toString $value | trim) "") }}
+{{- $certResolver = toString $value }}
 {{- end }}
 {{- end }}
 {{- $corsCopies := list false }}
@@ -55,8 +65,8 @@
 {{- if not .Values.ingress.tlsExtra }}
 {{- $_ := set $tls "secretName" $fullName }}
 {{- end }}
-{{- with index $annotations "traefik.ingress.kubernetes.io/router.tls.certresolver" }}
-{{- $_ := set $tls "certResolver" (toString .) }}
+{{- with $certResolver }}
+{{- $_ := set $tls "certResolver" . }}
 {{- end }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware

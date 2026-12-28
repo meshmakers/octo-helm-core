@@ -357,6 +357,18 @@ for tlsval in tRuE T; do
   OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls=$tlsval" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
   check "traefik: router.tls=$tlsval (mixed case, fail closed): no plain-HTTP CORS route" test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
 done
+# Traefik matches the annotation key after its prefix case-insensitively (Ariadne run 14, Traefik v3.8.3 on kind:
+# Router.TLS=true makes the Ingress TLS-only), so a mixed-case key also leaves the plain-HTTP CORS copy out.
+for tlskey in 'Router\.TLS=true' 'router\.TLS\.certResolver=x' 'ROUTER\.TLS\.CERTRESOLVER=x'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$tlskey" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: key $tlskey renders"                          grep -qF 'kind: IngressRoute' <<<"$OUT"
+  check "traefik: key $tlskey (mixed case): no plain-HTTP CORS route" test -z "$(kd IngressRoute t-octo-mesh-cors-http)"
+  check "traefik: key $tlskey: TLS CORS route kept (5x)"        test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 5
+done
+for tlskey in 'router\.TLS\.certResolver=x' 'ROUTER\.TLS\.CERTRESOLVER=x'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.annotations.traefik\.ingress\.kubernetes\.io/$tlskey" --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
+  check "traefik: key $tlskey: TLS CORS route uses the cert resolver" grep -qF 'certResolver: x' <<<"$(kd IngressRoute t-octo-mesh-cors)"
+done
 OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver=' --set "ingress.cors.allowedOrigins={https://studio.example.test}")"
 check "traefik: empty router.tls.certresolver keeps the plain-HTTP CORS route" test "$(grep -cF 'Header(`Origin`' <<<"$(kd IngressRoute t-octo-mesh-cors-http)")" = 5
 # AB#11834 frozen case "server-alias or *-snippet at any depth": under Traefik no such annotation reaches any rendered
