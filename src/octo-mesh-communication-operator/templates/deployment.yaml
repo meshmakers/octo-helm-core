@@ -403,6 +403,20 @@ spec:
         {{- end }}
         {{- end }}
         {{- with .Values.operator.ingress }}
+        {{- /*
+          AB#10485: the ingress controller the workload Ingresses are written for, always rendered so the operator
+          never guesses: the explicit value, or derived from className as the octo-mesh chart does (a class name that
+          contains "traefik" means Traefik, any other means ingress-nginx). Any other value fails the render.
+        */}}
+        {{- $controller := .controller | default "" | toString | trim | lower }}
+        {{- if not $controller }}
+        {{- $controller = ternary "traefik" "nginx" (contains "traefik" (.className | default "" | toString | lower)) }}
+        {{- end }}
+        {{- if not (has $controller (list "nginx" "traefik")) }}
+        {{- fail (printf "operator.ingress.controller %q must be nginx or traefik (or empty to derive it from operator.ingress.className)" (toString .controller)) }}
+        {{- end }}
+        - name: OPERATOR__INGRESS__CONTROLLER
+          value: {{ $controller | quote }}
         {{- if .className }}
         - name: OPERATOR__INGRESS__CLASSNAME
           value: {{ .className | quote }}

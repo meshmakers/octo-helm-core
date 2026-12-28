@@ -55,13 +55,21 @@ spec:
     sourceRange:
       - 255.255.255.255/32
     rejectStatusCode: 404
+{{- /*
+  The guard and the CORS routes exist twice: once with tls (HTTPS routers) and once without, named -http (plain-HTTP
+  routers). Traefik serves an IngressRoute that has a tls block on TLS only, while the Ingress router of
+  templates/ingress.yaml also serves plain HTTP (web entry point). Without the -http copy, http://<host>/metrics would
+  reach the service unguarded, and ingress-generated 502/503 on HTTP would carry no CORS header, on every cluster whose
+  Traefik does not redirect web to websecure.
+*/}}
+{{- range $plain := list false true }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: {{ $fullName }}-metrics-guard
+  name: {{ $fullName }}-metrics-guard{{ if $plain }}-http{{ end }}
   labels:
-    {{- include "octo-mesh.labels" . | nindent 4 }}
+    {{- include "octo-mesh.labels" $global | nindent 4 }}
   {{- with $classAnnotation }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -72,7 +80,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   routes:
-  {{- range $key, $svc := .Values.services }}
+  {{- range $key, $svc := $global.Values.services }}
   {{- if .deploy }}
   - kind: Rule
     match: {{ printf "Host(`%s`) && PathRegexp(`(?i)^/+metrics(/.*)?$`)" (.publicUri | replace "https://" "" | trimSuffix "/") | quote }}
@@ -84,8 +92,11 @@ spec:
       port: {{ $svcPort }}
   {{- end }}
   {{- end }}
+  {{- if not $plain }}
   tls:
     {{- toYaml $tls | nindent 4 }}
+  {{- end }}
+{{- end }}
 {{- if $bodyBytes }}
 ---
 apiVersion: traefik.io/v1alpha1
@@ -123,13 +134,14 @@ spec:
       Access-Control-Allow-Origin: {{ $origin | quote }}
       Vary: "Origin"
 {{- end }}
+{{- range $plain := list false true }}
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: {{ $fullName }}-cors
+  name: {{ $fullName }}-cors{{ if $plain }}-http{{ end }}
   labels:
-    {{- include "octo-mesh.labels" . | nindent 4 }}
+    {{- include "octo-mesh.labels" $global | nindent 4 }}
   {{- with $classAnnotation }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -140,7 +152,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   routes:
-  {{- range $key, $svc := .Values.services }}
+  {{- range $key, $svc := $global.Values.services }}
   {{- if .deploy }}
   {{- $host := .publicUri | replace "https://" "" | trimSuffix "/" }}
   {{- range $index, $origin := $origins }}
@@ -163,7 +175,10 @@ spec:
   {{- end }}
   {{- end }}
   {{- end }}
+  {{- if not $plain }}
   tls:
     {{- toYaml $tls | nindent 4 }}
+  {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

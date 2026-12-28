@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed (AB#10485, security)
+- **octo-mesh, Traefik: the `/metrics` guard and the CORS allowlist also hold on plain HTTP.** The guard and CORS
+  IngressRoutes are rendered a second time without `tls` (`<release>-metrics-guard-http`, `<release>-cors-http`):
+  Traefik serves a route with a `tls` block on TLS only, while the Ingress router also serves the `web` entry point,
+  so on a Traefik without the web-to-websecure redirect `http://<host>/metrics` reached the service unguarded.
+  `tests/traefik-e2e.sh` now probes plain HTTP too (it fails against the previous chart).
+- **octo-mesh: `services.communication.activatorEnabled: true` fails the render under Traefik.** The HTTP activator is
+  wired through the nginx `default-backend` annotation, which has no Traefik equivalent yet and which the operator
+  leaves out under Traefik; the flag would do nothing. It stays available with ingress-nginx.
+- **octo-mesh-communication-operator: `operator.ingress.controller`, always rendered as
+  `OPERATOR__INGRESS__CONTROLLER`.** Explicit `nginx` or `traefik`, or derived from `operator.ingress.className` as
+  the octo-mesh chart does; any other value fails the render (a typo no longer reaches the operator).
+
 ### Added (AB#10485, security)
 - **octo-mesh: Traefik variant of the ingress, without configuration snippets.** New value `ingress.controller`
   (`nginx` or `traefik`; empty derives it from `ingress.className`, a class name containing `traefik` means Traefik).
