@@ -104,6 +104,12 @@ annotation through `operator.ingress.annotations`. Under Traefik it runs on its 
   four pinned values, no other such annotation, no `spec.defaultBackend`, no resource backend; nowhere the legacy
   class annotation naming `octo-ondemand`; an IngressClass named `octo-ondemand` exactly when its controller is
   `meshmakers.io/octo-ondemand`, and never the default class.
+- Path backends: no path (`spec.rules[].http.paths[].backend.service.name`) of an `octo-ondemand` Ingress in
+  `deploymentSiteNamespace` may route to `activatorService` (always, also with an empty list) or to a Service of
+  `operator.ingress.onDemand.platformServices` (default `[]`; the communication controller's other Services, RFC 1035
+  labels, a malformed entry fails the render). The policy cannot see which release renders a Service: that a path
+  names only a Service of the workload's own release is the operator's check of the rendered manifest. With an empty
+  list only the activator Service is refused server-side.
 - `operator.ingress.onDemand.otherOperatorNamespaces` lets `octo-ondemand` Ingresses in the listed namespaces
   through **without any content check** of this policy (no pinned values, `auth-url`, snippets and other annotations
   are not refused there). List only namespaces that hold another communication operator whose own release renders

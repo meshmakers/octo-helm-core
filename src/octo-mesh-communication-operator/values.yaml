@@ -343,6 +343,11 @@ operator:
       # leaves their content to that operator's guard: this guard checks no annotation there. Never list a tenant or
       # application namespace. Every other namespace may not use the class.
       otherOperatorNamespaces: []
+      # Further Services of the platform in deploymentSiteNamespace (RFC 1035 labels, e.g. the communication
+      # controller's other Services) that no path of an octo-ondemand Ingress may route to. The guard always refuses a
+      # path to activatorService, also while this list is empty; the operator itself allows only Services of the
+      # workload's own release.
+      platformServices: []
     clusterIssuer: ""
     # tls: true / false — leave unset to keep the chart default.
     tls: ""

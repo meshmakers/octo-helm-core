@@ -9,6 +9,9 @@ the content of every workload Ingress itself; this policy holds the same invaria
   - there it carries exactly the four pinned annotations with the values of operator.ingress.onDemand, no other
     nginx.ingress.kubernetes.io/*, traefik.ingress.kubernetes.io/* or kubernetes.io/ingress.class key (compared
     trimmed and in lower case), no spec.defaultBackend and no resource backend;
+  - none of its paths routes to the activator Service or to a Service of operator.ingress.onDemand.platformServices
+    (the communication controller's other Services); which Service of its own release a path names is the
+    operator's check, as the policy cannot see the release;
   - an IngressClass is named octo-ondemand exactly when its controller is meshmakers.io/octo-ondemand, and that
     class is never the default class.
 failurePolicy Fail: an expression that cannot be evaluated refuses the request. Every literal below was checked by
@@ -37,6 +40,17 @@ CEL string.
 {{- fail (printf "operator.ingress.onDemand.otherOperatorNamespaces[%d] is deploymentSiteNamespace itself: list only the namespaces of other operators" $i) }}
 {{- end }}
 {{- $allowed = append $allowed $name }}
+{{- end }}
+{{- $platform := list }}
+{{- if $onDemand.active }}
+{{- $platform = append $platform (printf "'%s'" $onDemand.service) }}
+{{- end }}
+{{- range $i, $svc := ($onDemandValues.platformServices | default list) }}
+{{- $name := $svc | toString | trim }}
+{{- if not (regexMatch "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" $name) }}
+{{- fail (printf "operator.ingress.onDemand.platformServices[%d] must be a Service name (RFC 1035 label)" $i) }}
+{{- end }}
+{{- $platform = append $platform (printf "'%s'" $name) }}
 {{- end }}
 {{- $quoted := list }}
 {{- range $allowed }}
@@ -97,6 +111,11 @@ spec:
       !variables.pinnedHere || (!has(object.spec.defaultBackend) &&
       (!has(object.spec.rules) || object.spec.rules.all(r, !has(r.http) || r.http.paths.all(p, !has(p.backend.resource)))))
     message: "an octo-ondemand Ingress has no spec.defaultBackend and no resource backend (AB#10485)"
+    reason: Forbidden
+  - expression: >-
+      !variables.pinnedHere || !has(object.spec.rules) || object.spec.rules.all(r, !has(r.http) ||
+      r.http.paths.all(p, !has(p.backend.service) || !(p.backend.service.name in [{{ join ", " (uniq $platform) }}])))
+    message: "an octo-ondemand Ingress routes no path to the activator Service or another Service of the platform; only its default-backend names the activator (AB#10485)"
     reason: Forbidden
 {{- end }}
   - expression: >-
