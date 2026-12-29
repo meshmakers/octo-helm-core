@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added (AB#10485, security): path backends of the octo-ondemand guard
+- **octo-mesh-communication-operator: `operator.ingress.onDemand.platformServices`** (default `[]`, RFC 1035 labels,
+  a malformed entry fails the render). The ValidatingAdmissionPolicy `<fullname>-<namespace>-ondemand-ingress` now
+  refuses an `octo-ondemand` Ingress in `deploymentSiteNamespace` whose path backend names `activatorService` (always)
+  or a listed platform Service; the default-backend annotation stays the only place that names the activator. Which
+  Service of its own release a path names is checked by the operator (AB#10485 O3). New cases in `render-tests.sh`
+  and `ondemand-guard-e2e.sh`.
+
 ### Added (AB#10485, security): HTTP activator under Traefik
 - **octo-mesh-communication-operator: `operator.ingress.onDemand`** (`activatorService`, `proxyReadTimeout` `600`,
   `proxySendTimeout` `600`, `proxyBodySize` `300m`, `otherOperatorNamespaces`). With `activatorService` set and the

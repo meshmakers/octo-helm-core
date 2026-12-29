@@ -1171,6 +1171,13 @@ check "guard: pinned default-backend literal"                   grep -qF "variab
 check "guard: pinned timeouts and body size literals"           test "$(grep -cF "variables.ann['nginx.ingress.kubernetes.io/proxy-read-timeout'] == '600'" <<<"$G")$(grep -cF "variables.ann['nginx.ingress.kubernetes.io/proxy-body-size'] == '300m'" <<<"$G")" = 11
 check "guard: own values become the literals"                   grep -qF "proxy-read-timeout'] == '900'" <<<"$(guardOf "${OD[@]}" --set operator.ingress.onDemand.proxyReadTimeout=900)"
 check "guard: other deploymentSiteNamespace"                    grep -qF "request.namespace in ['edge-a']" <<<"$(guardOf "${OD[@]}" --set operator.deploymentSiteNamespace=edge-a)"
+# O3 (Tyr F1): no path backend to the activator Service or to operator.ingress.onDemand.platformServices.
+check "guard: path backends never name the activator (empty list)" grep -qF "p.backend.service.name in ['octo-mesh-communication']" <<<"$G"
+check "guard: platformServices join the activator, trimmed, once" grep -qF "p.backend.service.name in ['octo-mesh-communication', 'octo-mesh-communication-grpc']" <<<"$(guardOf "${OD[@]}" --set-string 'operator.ingress.onDemand.platformServices[0]= octo-mesh-communication-grpc ' --set 'operator.ingress.onDemand.platformServices[1]=octo-mesh-communication')"
+check "guard without activator: no path backend rule"           bash -c '! grep -q "p.backend.service.name" <<<"$0"' "$(guardOf --set operator.ingress.controller=traefik --set 'operator.ingress.onDemand.platformServices[0]=octo-mesh-communication-grpc')"
+for bad in "x'" "Octo-Mesh" "a b" "1svc" "svc-" "a.b"; do
+renders_fail "guard: platformServices entry '$bad' fails"         "platformServices[0] must be a Service name" op "${OD[@]}" --set-string "operator.ingress.onDemand.platformServices[0]=$bad"
+done
 G="$(guardOf --set operator.ingress.controller=traefik --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1')"
 check "guard without activator: own namespace closed"           grep -qF "request.namespace in ['octo-op-edge1']" <<<"$G"
 check "guard without activator: no pinned content rules"        bash -c '! grep -q "default-backend" <<<"$0"' "$G"

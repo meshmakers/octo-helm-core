@@ -32,7 +32,7 @@ PINNED='nginx.ingress.kubernetes.io/default-backend: octo-mesh-communication
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-body-size: 300m'
-# ing <namespace> <class or -> <annotation lines> [extra spec lines]
+# ing <namespace> <class or -> <annotation lines> [extra spec lines] [path backend Service, default w1]
 ing() {
   local class=""; [ "$2" != "-" ] && class="  ingressClassName: $2"
   cat <<YAML
@@ -54,7 +54,7 @@ ${4:-}
         pathType: Prefix
         backend:
           service:
-            name: w1
+            name: ${5:-w1}
             port:
               number: 80
 YAML
@@ -94,7 +94,8 @@ wait_active() {
 }
 
 guard --set operator.ingress.onDemand.activatorService=octo-mesh-communication \
-  --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1' > "$WORK/guard.yaml" || { echo "FAIL render"; exit 1; }
+  --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1' \
+  --set 'operator.ingress.onDemand.platformServices[0]=octo-mesh-communication-grpc' > "$WORK/guard.yaml" || { echo "FAIL render"; exit 1; }
 kubectl apply -f "$WORK/guard.yaml" >/dev/null || { echo "FAIL apply guard"; exit 1; }
 wait_active
 
@@ -158,6 +159,31 @@ deny "V6 resource backend" "$RES" "no spec.defaultBackend"
 # V7 namespaces
 deny  "V7 octo-ondemand in a tenant namespace" "$(ing tenantx octo-ondemand "$PINNED")" "reserved"
 admit "V7 octo-ondemand in another operator's namespace (otherOperatorNamespaces)" "$(ing octo-op-edge1 octo-ondemand "$PINNED")"
+# O3 (Tyr F1): no path backend to the activator Service or a listed platform Service; the default-backend annotation
+# names the activator in every case
+deny  "O3 path backend to the activator Service" "$(ing octo octo-ondemand "$PINNED" "" octo-mesh-communication)" "routes no path"
+deny  "O3 path backend to a platformServices Service" "$(ing octo octo-ondemand "$PINNED" "" octo-mesh-communication-grpc)" "routes no path"
+O3TWO="$(ing octo octo-ondemand "$PINNED")
+  - host: w2.example.test
+    http:
+      paths:
+      - path: /own
+        pathType: Prefix
+        backend:
+          service:
+            name: w1
+            port:
+              number: 80
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: octo-mesh-communication
+            port:
+              number: 80"
+deny  "O3 activator path in a second rule next to own paths" "$O3TWO" "routes no path"
+admit "O3 path backend to another Service is the operator's check" "$(ing octo octo-ondemand "$PINNED" "" w2)"
+admit "O3 traefik class may route to the activator (not judged)" "$(ing tenantx traefik "example.test/x: \"1\"" "" octo-mesh-communication)"
 # IngressClass
 admit "IngressClass octo-ondemand with its controller"          "$(cls octo-ondemand meshmakers.io/octo-ondemand)"
 deny  "IngressClass octo-ondemand with another controller"      "$(cls octo-ondemand traefik.io/ingress-controller)" "IngressClass"
@@ -168,7 +194,19 @@ admit "an unrelated IngressClass"                               "$(cls traefik-x
 kubectl apply -f - >/dev/null <<<"$(ing octo octo-ondemand "$PINNED")" || ko "create the pinned Ingress"
 out="$(kubectl -n octo annotate ingress w1 nginx.ingress.kubernetes.io/auth-url=http://x.example.test 2>&1)"
 if [ $? -ne 0 ] && grep -q "AB#10485" <<<"$out"; then ok "UPDATE adding auth-url is denied"; else ko "UPDATE adding auth-url is denied" "$out"; fi
+out="$(kubectl -n octo patch ingress w1 --type=json -p '[{"op":"replace","path":"/spec/rules/0/http/paths/0/backend/service/name","value":"octo-mesh-communication"}]' 2>&1)"
+if [ $? -ne 0 ] && grep -q "routes no path" <<<"$out"; then ok "O3 UPDATE routing the path to the activator is denied"; else ko "O3 UPDATE routing the path to the activator is denied" "$out"; fi
 kubectl -n octo delete ingress w1 >/dev/null 2>&1
+
+# O3 with an empty platformServices list: the activator Service is still refused as a path backend
+guard --set operator.ingress.onDemand.activatorService=octo-mesh-communication > "$WORK/guard-nolist.yaml" || { echo "FAIL render without list"; exit 1; }
+kubectl apply -f "$WORK/guard-nolist.yaml" >/dev/null || { echo "FAIL apply guard without list"; exit 1; }
+for i in $(seq 1 60); do
+  kubectl apply --dry-run=server -f - >/dev/null 2>&1 <<<"$(ing octo octo-ondemand "$PINNED" "" octo-mesh-communication-grpc)" && break
+  sleep 1
+done
+admit "O3 empty list: a formerly listed Service is the operator's check" "$(ing octo octo-ondemand "$PINNED" "" octo-mesh-communication-grpc)"
+deny  "O3 empty list: path backend to the activator Service still denied" "$(ing octo octo-ondemand "$PINNED" "" octo-mesh-communication)" "routes no path"
 
 # Traefik without the activator: the class is closed in deploymentSiteNamespace too
 guard > "$WORK/guard-off.yaml" || { echo "FAIL render without activator"; exit 1; }
