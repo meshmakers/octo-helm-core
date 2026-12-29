@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Added (AB#10485, security): HTTP activator under Traefik
+- **octo-mesh-communication-operator: `operator.ingress.onDemand`** (`activatorService`, `proxyReadTimeout` `600`,
+  `proxySendTimeout` `600`, `proxyBodySize` `300m`, `otherOperatorNamespaces`). With `activatorService` set and the
+  controller `traefik`, the chart renders `OPERATOR__INGRESS__ONDEMAND__*` and the operator pins every workload
+  Ingress to the class `octo-ondemand` (Traefik's ingress-nginx provider) with the activator as `default-backend`.
+  Every value is checked with the operator's own rules (Service name, whole seconds, size); a malformed value, or
+  `activatorService` under nginx, fails the render. Under ingress-nginx both charts render byte-identically to before.
+- **octo-mesh-communication-operator: ValidatingAdmissionPolicy `<fullname>-<namespace>-ondemand-ingress`**
+  (`templates/ondemand-ingress-guard.yaml`), rendered whenever the controller is Traefik: `octo-ondemand` Ingresses
+  only in `deploymentSiteNamespace` (while the activator is set), there exactly the four pinned annotations, no other `nginx.ingress.kubernetes.io/*`, `traefik.ingress.kubernetes.io/*` or
+  `kubernetes.io/ingress.class`, no `spec.defaultBackend`, no resource backend; no legacy class annotation naming
+  `octo-ondemand`; the IngressClass `octo-ondemand` only with the controller `meshmakers.io/octo-ondemand`, never as
+  default class, and no other class with that controller. In `otherOperatorNamespaces` this policy lets
+  `octo-ondemand` Ingresses through **without any content check**: list there only namespaces that hold another
+  communication operator whose own release renders this guard for its namespace. `failurePolicy: Fail`; needs Kubernetes 1.30 or later.
+  `src/octo-mesh/tests/ondemand-guard-e2e.sh` runs it against a real API server in a throwaway kind cluster.
+- **octo-mesh: `services.communication.activatorEnabled: true` renders under Traefik again** (the render failure of
+  the previous entry below is lifted); the activator works there once the operator chart sets
+  `operator.ingress.onDemand.activatorService`.
+
 ### Fixed (AB#10485, security)
 - **octo-mesh, Traefik: no plain-HTTP CORS route when the Ingress router is TLS-only.** With
   `traefik.ingress.kubernetes.io/router.tls` true (`true`, `True`, `TRUE`, `1`, `t`, `T`; a mixed case such as `tRuE`

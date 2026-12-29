@@ -316,8 +316,33 @@ operator:
     # from className (a class name containing "traefik" means Traefik, any other ingress-nginx), the same rule as
     # the octo-mesh chart's ingress.controller. Always rendered as OPERATOR__INGRESS__CONTROLLER; any other value
     # fails the render. With traefik the operator leaves nginx.ingress.kubernetes.io/* annotations out of every
-    # workload (the HTTP activator's default-backend included, which therefore works only with ingress-nginx).
+    # workload (the HTTP activator's default-backend included, unless onDemand.activatorService below is set).
     controller: ""
+    # AB#10485: the HTTP activator (AB#4923) under Traefik. Only with controller traefik; set under nginx it fails
+    # the render. With activatorService set, the operator pins every ingress-enabled workload to the Ingress class
+    # octo-ondemand, which Traefik serves through its ingress-nginx provider (octo-tools kubernetes/traefik-values.yaml:
+    # kubernetesIngressNGINX with ingressClass octo-ondemand, controllerClass meshmakers.io/octo-ondemand), with exactly
+    # four annotations: nginx.ingress.kubernetes.io/default-backend = activatorService and proxy-read-timeout,
+    # proxy-send-timeout, proxy-body-size below. A workload value that adds any other nginx./traefik. annotation or
+    # kubernetes.io/ingress.class to such an Ingress refuses its deploy. Under traefik the chart also renders the
+    # ValidatingAdmissionPolicy <fullname>-<namespace>-ondemand-ingress (cluster-wide, failurePolicy Fail): an
+    # octo-ondemand Ingress only in deploymentSiteNamespace with exactly these values (otherOperatorNamespaces are let
+    # through without content checks, see below); no legacy class annotation naming octo-ondemand anywhere; an IngressClass octo-ondemand only with the
+    # controller meshmakers.io/octo-ondemand and vice versa. Needs Kubernetes 1.30 or later.
+    onDemand:
+      # Name of the communication controller Service in deploymentSiteNamespace (RFC 1035 label). Empty: activator
+      # off under Traefik, and the guard refuses every octo-ondemand Ingress in deploymentSiteNamespace.
+      activatorService: ""
+      # Whole seconds; above the wake budget of the activator.
+      proxyReadTimeout: "600"
+      proxySendTimeout: "600"
+      # Largest request body, e.g. 300m.
+      proxyBodySize: "300m"
+      # Namespaces of other communication operators on the same cluster that run the activator under Traefik with
+      # their own guard (DNS labels). The guard of this release lets octo-ondemand Ingresses there through and
+      # leaves their content to that operator's guard: this guard checks no annotation there. Never list a tenant or
+      # application namespace. Every other namespace may not use the class.
+      otherOperatorNamespaces: []
     clusterIssuer: ""
     # tls: true / false — leave unset to keep the chart default.
     tls: ""

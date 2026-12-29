@@ -456,14 +456,12 @@ traffic is the adapter Ingress annotation
 nginx.ingress.kubernetes.io/default-backend, which the communication operator
 projects onto every workload (OPERATOR__INGRESS__ANNOTATIONS__n__*) and which
 must name this service. Enabling the flag without that annotation is inert.
-AB#10485: Traefik has no default-backend annotation and the operator leaves the
-nginx annotations out under Traefik, so the activator works only with
-ingress-nginx for now. The render fails instead of rendering a flag that does
-nothing (hibernated workloads would answer Traefik's 503 and never wake).
+AB#10485: under Traefik the operator pins the workload Ingresses to the class
+octo-ondemand, which Traefik serves through its ingress-nginx provider, with the
+same annotation - only when the operator chart sets
+operator.ingress.onDemand.activatorService to this service's name. Without it
+the flag is inert under Traefik as it is under nginx without the annotation.
 */}}
-{{- if and .global.Values.services.communication.activatorEnabled (eq (include "octo-mesh.ingress-controller" .global) "traefik") }}
-{{- fail "services.communication.activatorEnabled needs ingress-nginx: the HTTP activator is wired through the nginx default-backend annotation, which has no Traefik equivalent yet (AB#10485). Turn the activator off or keep ingress-nginx." }}
-{{- end }}
 {{- if .global.Values.services.communication.activatorEnabled }}
 - name: OCTO_COMMUNICATIONCONTROLLER__ACTIVATORENABLED
   value: "true"
