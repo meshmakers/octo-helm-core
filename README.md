@@ -100,11 +100,15 @@ annotation through `operator.ingress.annotations`. Under Traefik it runs on its 
 - Because that provider also honours dangerous annotations (`auth-url`, `server-alias`, snippets, another
   `default-backend`), the operator chart renders, whenever the controller is Traefik, the ValidatingAdmissionPolicy
   `<fullname>-<release namespace>-ondemand-ingress` (cluster-wide, `failurePolicy: Fail`, binding `Deny`; Kubernetes
-  1.30 or later): `octo-ondemand` only in `deploymentSiteNamespace` (while the activator is set) and in
-  `operator.ingress.onDemand.otherOperatorNamespaces`; there exactly the four pinned values, no other such
-  annotation, no `spec.defaultBackend`, no resource backend; nowhere the legacy class annotation naming
-  `octo-ondemand`; an IngressClass named `octo-ondemand` exactly when its controller is `meshmakers.io/octo-ondemand`,
-  and never the default class.
+  1.30 or later): `octo-ondemand` only in `deploymentSiteNamespace` (while the activator is set), there exactly the
+  four pinned values, no other such annotation, no `spec.defaultBackend`, no resource backend; nowhere the legacy
+  class annotation naming `octo-ondemand`; an IngressClass named `octo-ondemand` exactly when its controller is
+  `meshmakers.io/octo-ondemand`, and never the default class.
+- `operator.ingress.onDemand.otherOperatorNamespaces` lets `octo-ondemand` Ingresses in the listed namespaces
+  through **without any content check** of this policy (no pinned values, `auth-url`, snippets and other annotations
+  are not refused there). List only namespaces that hold another communication operator whose own release renders
+  this guard for its namespace; never a tenant or application namespace. Every Traefik operator release on the
+  cluster must list the namespaces of all the others, otherwise their deploys are refused (fail closed).
 - Every ingress-enabled workload moves to `octo-ondemand`, AlwaysOn ones too: the operator does not know a
   workload's lifecycle mode. An adapter pool with an Ingress in a separate platform namespace (operator setting
   `PlatformNamespace`, not rendered by this chart) is refused by the policy there (fail closed); keep pools in

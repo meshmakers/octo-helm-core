@@ -326,8 +326,8 @@ operator:
     # proxy-send-timeout, proxy-body-size below. A workload value that adds any other nginx./traefik. annotation or
     # kubernetes.io/ingress.class to such an Ingress refuses its deploy. Under traefik the chart also renders the
     # ValidatingAdmissionPolicy <fullname>-<namespace>-ondemand-ingress (cluster-wide, failurePolicy Fail): an
-    # octo-ondemand Ingress only in deploymentSiteNamespace (and otherOperatorNamespaces), there with exactly these
-    # values; no legacy class annotation naming octo-ondemand anywhere; an IngressClass octo-ondemand only with the
+    # octo-ondemand Ingress only in deploymentSiteNamespace with exactly these values (otherOperatorNamespaces are let
+    # through without content checks, see below); no legacy class annotation naming octo-ondemand anywhere; an IngressClass octo-ondemand only with the
     # controller meshmakers.io/octo-ondemand and vice versa. Needs Kubernetes 1.30 or later.
     onDemand:
       # Name of the communication controller Service in deploymentSiteNamespace (RFC 1035 label). Empty: activator
@@ -340,7 +340,8 @@ operator:
       proxyBodySize: "300m"
       # Namespaces of other communication operators on the same cluster that run the activator under Traefik with
       # their own guard (DNS labels). The guard of this release lets octo-ondemand Ingresses there through and
-      # leaves their content to that operator's guard. Every other namespace may not use the class.
+      # leaves their content to that operator's guard: this guard checks no annotation there. Never list a tenant or
+      # application namespace. Every other namespace may not use the class.
       otherOperatorNamespaces: []
     clusterIssuer: ""
     # tls: true / false — leave unset to keep the chart default.
