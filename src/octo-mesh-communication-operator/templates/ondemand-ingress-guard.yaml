@@ -1,0 +1,125 @@
+{{- /*
+AB#10485: server-side guard of the Ingress class octo-ondemand, rendered whenever the operator runs under Traefik.
+Traefik serves that class through its ingress-nginx provider, which honours nginx.ingress.kubernetes.io/* annotations,
+dangerous ones included (auth-url, server-alias, a default-backend to another Service). The operator pins and checks
+the content of every workload Ingress itself; this policy holds the same invariant for every writer of the cluster:
+  - no Ingress names octo-ondemand through the legacy annotation kubernetes.io/ingress.class;
+  - an Ingress with spec.ingressClassName octo-ondemand only in deploymentSiteNamespace (while the activator is set)
+    and in otherOperatorNamespaces (whose content their own operator's guard pins);
+  - there it carries exactly the four pinned annotations with the values of operator.ingress.onDemand, no other
+    nginx.ingress.kubernetes.io/*, traefik.ingress.kubernetes.io/* or kubernetes.io/ingress.class key (compared
+    trimmed and in lower case), no spec.defaultBackend and no resource backend;
+  - an IngressClass is named octo-ondemand exactly when its controller is meshmakers.io/octo-ondemand, and that
+    class is never the default class.
+failurePolicy Fail: an expression that cannot be evaluated refuses the request. Every literal below was checked by
+the onDemand helper (Service name, seconds, size) or by the namespace rule here, so no value can break out of its
+CEL string.
+*/}}
+{{- if eq (include "octoMeshCommunicationOperator.ingressController" .) "traefik" }}
+{{- $onDemand := include "octoMeshCommunicationOperator.onDemand" . | fromJson }}
+{{- $ingressValues := .Values.operator.ingress | default dict }}
+{{- $onDemandValues := $ingressValues.onDemand | default dict }}
+{{- $label := "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }}
+{{- $ownNamespace := .Values.operator.deploymentSiteNamespace | default "" | toString | trim }}
+{{- if not (regexMatch $label $ownNamespace) }}
+{{- fail "operator.deploymentSiteNamespace must be a namespace name (DNS label) under Traefik: the octo-ondemand guard names it" }}
+{{- end }}
+{{- $allowed := list }}
+{{- if $onDemand.active }}
+{{- $allowed = append $allowed $ownNamespace }}
+{{- end }}
+{{- range $i, $ns := ($onDemandValues.otherOperatorNamespaces | default list) }}
+{{- $name := $ns | toString | trim }}
+{{- if not (regexMatch $label $name) }}
+{{- fail (printf "operator.ingress.onDemand.otherOperatorNamespaces[%d] must be a namespace name (DNS label)" $i) }}
+{{- end }}
+{{- if eq $name $ownNamespace }}
+{{- fail (printf "operator.ingress.onDemand.otherOperatorNamespaces[%d] is deploymentSiteNamespace itself: list only the namespaces of other operators" $i) }}
+{{- end }}
+{{- $allowed = append $allowed $name }}
+{{- end }}
+{{- $quoted := list }}
+{{- range $allowed }}
+{{- $quoted = append $quoted (printf "'%s'" .) }}
+{{- end }}
+{{- $policy := printf "%s-%s-ondemand-ingress" (include "octoMeshCommunicationOperator.fullname" .) .Release.Namespace }}
+{{- $nginx := "nginx.ingress.kubernetes.io/" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $policy }}
+  labels:
+    {{- include "octoMeshCommunicationOperator.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["networking.k8s.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["ingresses", "ingressclasses"]
+  variables:
+  - name: isIngress
+    expression: "request.resource.resource == 'ingresses'"
+  - name: isClass
+    expression: "request.resource.resource == 'ingressclasses'"
+  - name: ann
+    expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  - name: legacyOnDemand
+    expression: "variables.ann.exists(k, k.trim().lowerAscii() == 'kubernetes.io/ingress.class' && variables.ann[k].trim().lowerAscii() == 'octo-ondemand')"
+  - name: onDemand
+    expression: "variables.isIngress && has(object.spec.ingressClassName) && object.spec.ingressClassName.trim().lowerAscii() == 'octo-ondemand'"
+  - name: pinnedHere
+    expression: "variables.onDemand && request.namespace == '{{ $ownNamespace }}'"
+  validations:
+  - expression: "!variables.isIngress || !variables.legacyOnDemand"
+    message: "an Ingress may not name the class octo-ondemand through kubernetes.io/ingress.class (AB#10485)"
+    reason: Forbidden
+  - expression: "!variables.onDemand || request.namespace in [{{ join ", " $quoted }}]"
+    message: "the Ingress class octo-ondemand is reserved for the workloads of the communication operator with the HTTP activator under Traefik (AB#10485)"
+    reason: Forbidden
+{{- if $onDemand.active }}
+  - expression: >-
+      !variables.pinnedHere || (
+      '{{ $nginx }}default-backend' in variables.ann && variables.ann['{{ $nginx }}default-backend'] == '{{ $onDemand.service }}' &&
+      '{{ $nginx }}proxy-read-timeout' in variables.ann && variables.ann['{{ $nginx }}proxy-read-timeout'] == '{{ $onDemand.read }}' &&
+      '{{ $nginx }}proxy-send-timeout' in variables.ann && variables.ann['{{ $nginx }}proxy-send-timeout'] == '{{ $onDemand.send }}' &&
+      '{{ $nginx }}proxy-body-size' in variables.ann && variables.ann['{{ $nginx }}proxy-body-size'] == '{{ $onDemand.body }}')
+    message: "an octo-ondemand Ingress carries the activator default-backend, timeouts and body size of the operator's onDemand settings (AB#10485)"
+    reason: Forbidden
+  - expression: >-
+      !variables.pinnedHere || variables.ann.all(k,
+      k in ['{{ $nginx }}default-backend', '{{ $nginx }}proxy-read-timeout', '{{ $nginx }}proxy-send-timeout', '{{ $nginx }}proxy-body-size'] ||
+      !(k.trim().lowerAscii().startsWith('nginx.ingress.kubernetes.io/') || k.trim().lowerAscii().startsWith('traefik.ingress.kubernetes.io/') || k.trim().lowerAscii() == 'kubernetes.io/ingress.class'))
+    message: "an octo-ondemand Ingress carries no other nginx.ingress.kubernetes.io/*, traefik.ingress.kubernetes.io/* or kubernetes.io/ingress.class annotation (AB#10485)"
+    reason: Forbidden
+  - expression: >-
+      !variables.pinnedHere || (!has(object.spec.defaultBackend) &&
+      (!has(object.spec.rules) || object.spec.rules.all(r, !has(r.http) || r.http.paths.all(p, !has(p.backend.resource)))))
+    message: "an octo-ondemand Ingress has no spec.defaultBackend and no resource backend (AB#10485)"
+    reason: Forbidden
+{{- end }}
+  - expression: >-
+      !variables.isClass ||
+      ((object.metadata.name.trim().lowerAscii() == 'octo-ondemand') ==
+      (has(object.spec.controller) && object.spec.controller.trim().lowerAscii() == 'meshmakers.io/octo-ondemand'))
+    message: "the IngressClass octo-ondemand has the controller meshmakers.io/octo-ondemand, and no other IngressClass has it (AB#10485)"
+    reason: Forbidden
+  - expression: >-
+      !variables.isClass ||
+      !(object.metadata.name.trim().lowerAscii() == 'octo-ondemand' ||
+      (has(object.spec.controller) && object.spec.controller.trim().lowerAscii() == 'meshmakers.io/octo-ondemand')) ||
+      !variables.ann.exists(k, k.trim().lowerAscii() == 'ingressclass.kubernetes.io/is-default-class' && variables.ann[k].trim().lowerAscii() != 'false')
+    message: "the IngressClass octo-ondemand is never the default class: an Ingress without a class would get it (AB#10485)"
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $policy }}
+  labels:
+    {{- include "octoMeshCommunicationOperator.labels" . | nindent 4 }}
+spec:
+  policyName: {{ $policy }}
+  validationActions: [Deny]
+{{- end }}

@@ -411,9 +411,10 @@ for mwkey in 'Router\.Middlewares' 'router\.MIDDLEWARES'; do
   check "traefik: $mwkey: one lower-case key on the Ingress, after the body size" grep -qF 'router.middlewares: octo-t-octo-mesh-body-size@kubernetescrd,octo-auth@kubernetescrd' <<<"$(ing)"
   check "traefik: $mwkey: the mixed-case key is not left on the Ingress"    bash -c '! grep -qiE "router\.middlewares" <<<"$0" || test "$(grep -ciE "router\.middlewares" <<<"$0")" = 1' "$(ing)"
 done
-# HTTP activator (AB#4923) is wired through the nginx default-backend annotation: refused under Traefik, kept on nginx
-renders_fail "traefik: activatorEnabled fails the render"    "activatorEnabled needs ingress-nginx" render --set ingress.className=traefik --set services.communication.activatorEnabled=true
-renders_fail "traefik: activatorEnabled fails with ingress.controller=traefik" "activatorEnabled needs ingress-nginx" render --set ingress.controller=traefik --set ingress.className=public --set services.communication.activatorEnabled=true
+# HTTP activator (AB#4923): under Traefik the operator runs it on the class octo-ondemand (operator.ingress.onDemand),
+# so the flag renders under both controllers (the render no longer fails under Traefik)
+check "traefik: activatorEnabled renders the flag"           grep -qF 'OCTO_COMMUNICATIONCONTROLLER__ACTIVATORENABLED' <<<"$(render --set ingress.className=traefik --set services.communication.activatorEnabled=true)"
+check "traefik: activatorEnabled renders with ingress.controller=traefik" grep -qF 'OCTO_COMMUNICATIONCONTROLLER__ACTIVATORENABLED' <<<"$(render --set ingress.controller=traefik --set ingress.className=public --set services.communication.activatorEnabled=true)"
 check "nginx: activatorEnabled still renders the flag"       grep -qF 'OCTO_COMMUNICATIONCONTROLLER__ACTIVATORENABLED' <<<"$(render --set services.communication.activatorEnabled=true)"
 check "traefik: activator off renders no flag"               bash -c '! grep -q "ACTIVATORENABLED" <<<"$0"' "$TOUT"
 OUT="$(render --set ingress.className=traefik --set ingress.enabled=false)"
@@ -1119,17 +1120,67 @@ check "operator: controller rendered exactly once"             test "$(op | grep
 check "operator: operator.ingress={} still renders controller nginx"   grep -qF 'value: "nginx"' <<<"$(opctl --set-json 'operator.ingress={}')"
 check "operator: operator.ingress=null still renders controller nginx" grep -qF 'value: "nginx"' <<<"$(opctl --set-json 'operator.ingress=null')"
 check "operator: operator.ingress=null renders it exactly once"        test "$(op --set-json 'operator.ingress=null' | grep -c 'name: OPERATOR__INGRESS__CONTROLLER$')" = 1
-# Tyr (abuse case on 9f790e15): the activator refusal follows the octo-mesh chart's controller; both charts must derive
-# the same controller from the same class name (any case), so a cluster that sets the class name in both charts cannot
-# end up with the operator on Traefik and octo-mesh on nginx (activatorEnabled would then stay inert).
+# Tyr (abuse case on 9f790e15): both charts must derive the same controller from the same class name (any case), so a
+# cluster that sets the class name in both charts cannot end up with the operator on Traefik and octo-mesh on nginx.
 for cls in traefik Traefik TRAEFIK-canary my-traefik nginx public ""; do
   mesh="$(render --set-string "ingress.className=$cls" | grep -q 'traefik.io/v1alpha1' && echo traefik || echo nginx)"
   oper="$(opctl --set-string "operator.ingress.className=$cls" | sed 's/.*value: "\(.*\)"/\1/' | tr -d ' ')"
   check "operator and octo-mesh derive the same controller for class '$cls' ($mesh)" test "$mesh" = "$oper"
   if [ "$mesh" = traefik ]; then
-    renders_fail "traefik: activatorEnabled fails for class '$cls'" "activatorEnabled needs ingress-nginx" render --set-string "ingress.className=$cls" --set services.communication.activatorEnabled=true
+    check "traefik: class '$cls' renders the octo-ondemand guard in the operator chart" grep -q 'kind: ValidatingAdmissionPolicy$' <<<"$(op --set-string "operator.ingress.className=$cls")"
+  else
+    check "nginx: class '$cls' renders no octo-ondemand guard" bash -c '! grep -q "ValidatingAdmissionPolicy" <<<"$0"' "$(op --set-string "operator.ingress.className=$cls")"
   fi
 done
+
+# AB#10485 must-fix A: HTTP activator under Traefik (operator.ingress.onDemand) and its server-side guard
+# (templates/ondemand-ingress-guard.yaml). The guard's behaviour against a real API server: ondemand-guard-e2e.sh.
+OD=(--set operator.ingress.controller=traefik --set operator.ingress.onDemand.activatorService=octo-mesh-communication)
+odenv() { local k="$1"; shift; op "$@" | grep -A1 "name: OPERATOR__INGRESS__ONDEMAND__$k$" | grep -F 'value:' | sed 's/.*value: //'; }
+guardOf() { op "$@" -s templates/ondemand-ingress-guard.yaml; }
+OUT="$(op "${OD[@]}")"
+check "onDemand: activatorService renders the four env values"  test "$(grep -c 'name: OPERATOR__INGRESS__ONDEMAND__' <<<"$OUT")" = 4
+check "onDemand: activator Service"                             test "$(odenv ACTIVATORSERVICE "${OD[@]}")" = '"octo-mesh-communication"'
+check "onDemand: defaults 600 / 600 / 300m"                     test "$(odenv PROXYREADTIMEOUT "${OD[@]}") $(odenv PROXYSENDTIMEOUT "${OD[@]}") $(odenv PROXYBODYSIZE "${OD[@]}")" = '"600" "600" "300m"'
+check "onDemand: own values (number values too)"               test "$(odenv PROXYREADTIMEOUT "${OD[@]}" --set operator.ingress.onDemand.proxyReadTimeout=900) $(odenv PROXYBODYSIZE "${OD[@]}" --set operator.ingress.onDemand.proxyBodySize=1g)" = '"900" "1g"'
+check "onDemand: values are trimmed"                            test "$(odenv ACTIVATORSERVICE "${OD[@]}" --set-string 'operator.ingress.onDemand.activatorService= octo-mesh-communication ')" = '"octo-mesh-communication"'
+check "onDemand: traefik without activatorService renders no env" bash -c '! grep -q "ONDEMAND" <<<"$0"' "$(op --set operator.ingress.controller=traefik)"
+check "onDemand: nginx default renders no env"                  bash -c '! grep -q "ONDEMAND" <<<"$0"' "$(op)"
+check "onDemand: operator.ingress=null renders no env and no guard" bash -c '! grep -q "ONDEMAND\|ValidatingAdmissionPolicy" <<<"$0"' "$(op --set-json 'operator.ingress=null')"
+renders_fail "onDemand: activatorService under nginx fails"     "the ingress controller is nginx" op --set operator.ingress.onDemand.activatorService=octo-mesh-communication
+renders_fail "onDemand: activatorService under a derived nginx class fails" "the ingress controller is nginx" op --set operator.ingress.className=public --set operator.ingress.onDemand.activatorService=octo-mesh-communication
+for bad in 'Octo-Mesh' '1svc' 'svc.octo' "svc'x" 'a-' "$(printf 'a%.0s' $(seq 1 64))"; do
+renders_fail "onDemand: activatorService '$bad' fails"           "must be a Service name" op --set operator.ingress.controller=traefik --set-string "operator.ingress.onDemand.activatorService=$bad"
+done
+for bad in 0 060 100000 1.5 '60s' "6'0" '-1'; do
+renders_fail "onDemand: proxyReadTimeout '$bad' fails"           "proxyReadTimeout must be a whole number" op "${OD[@]}" --set-string "operator.ingress.onDemand.proxyReadTimeout=$bad"
+renders_fail "onDemand: proxySendTimeout '$bad' fails"           "proxySendTimeout must be a whole number" op "${OD[@]}" --set-string "operator.ingress.onDemand.proxySendTimeout=$bad"
+done
+for bad in 0 300M 300mb 1t "3'00m" '1000000m' ' '; do
+renders_fail "onDemand: proxyBodySize '$bad' fails"              "proxyBodySize must be a size" op "${OD[@]}" --set-string "operator.ingress.onDemand.proxyBodySize=$bad"
+done
+G="$(guardOf "${OD[@]}" --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1')"
+check "guard: one policy and one binding"                       test "$(grep -c '^kind: ValidatingAdmissionPolicy$' <<<"$G") $(grep -c '^kind: ValidatingAdmissionPolicyBinding$' <<<"$G")" = "1 1"
+check "guard: cluster-scoped name carries the release namespace" test "$(grep -c '^  name: communication-operator-default-ondemand-ingress$' <<<"$G")" = 2
+check "guard: name follows the release namespace"               grep -q '^  name: communication-operator-octo-op-ondemand-ingress$' <<<"$(guardOf "${OD[@]}" -n octo-op)"
+check "guard: failurePolicy Fail and Deny"                      bash -c 'grep -q "failurePolicy: Fail" <<<"$0" && grep -q "validationActions: \[Deny\]" <<<"$0"' "$G"
+check "guard: CREATE and UPDATE of ingresses and ingressclasses" grep -qF 'resources: ["ingresses", "ingressclasses"]' <<<"$G"
+check "guard: octo-ondemand allowed in own and listed namespaces" grep -qF "request.namespace in ['octo', 'octo-op-edge1']" <<<"$G"
+check "guard: content pinned in deploymentSiteNamespace"        grep -qF "request.namespace == 'octo'" <<<"$G"
+check "guard: pinned default-backend literal"                   grep -qF "variables.ann['nginx.ingress.kubernetes.io/default-backend'] == 'octo-mesh-communication'" <<<"$G"
+check "guard: pinned timeouts and body size literals"           test "$(grep -cF "variables.ann['nginx.ingress.kubernetes.io/proxy-read-timeout'] == '600'" <<<"$G")$(grep -cF "variables.ann['nginx.ingress.kubernetes.io/proxy-body-size'] == '300m'" <<<"$G")" = 11
+check "guard: own values become the literals"                   grep -qF "proxy-read-timeout'] == '900'" <<<"$(guardOf "${OD[@]}" --set operator.ingress.onDemand.proxyReadTimeout=900)"
+check "guard: other deploymentSiteNamespace"                    grep -qF "request.namespace in ['edge-a']" <<<"$(guardOf "${OD[@]}" --set operator.deploymentSiteNamespace=edge-a)"
+G="$(guardOf --set operator.ingress.controller=traefik --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1')"
+check "guard without activator: own namespace closed"           grep -qF "request.namespace in ['octo-op-edge1']" <<<"$G"
+check "guard without activator: no pinned content rules"        bash -c '! grep -q "default-backend" <<<"$0"' "$G"
+check "guard without activator and list: class closed everywhere" grep -qF "request.namespace in []" <<<"$(guardOf --set operator.ingress.controller=traefik)"
+check "guard without activator: IngressClass and legacy rules stay" bash -c 'grep -q "meshmakers.io/octo-ondemand" <<<"$0" && grep -q "kubernetes.io/ingress.class" <<<"$0"' "$G"
+renders_fail "guard: otherOperatorNamespaces entry no DNS label fails" "otherOperatorNamespaces[0] must be a namespace name" op "${OD[@]}" --set-string "operator.ingress.onDemand.otherOperatorNamespaces[0]=octo'x"
+renders_fail "guard: otherOperatorNamespaces naming the own namespace fails" "is deploymentSiteNamespace itself" op "${OD[@]}" --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo'
+renders_fail "guard: deploymentSiteNamespace no DNS label fails under traefik" "deploymentSiteNamespace must be a namespace name" op --set operator.ingress.controller=traefik --set-string "operator.deploymentSiteNamespace=oc'to"
+check "nginx: deploymentSiteNamespace is not judged (no guard)"  op --set-string "operator.deploymentSiteNamespace=Octo"
+check "nginx: operator chart renders no guard"                  bash -c '! grep -q "ValidatingAdmissionPolicy" <<<"$0"' "$(op)"
 for bad in traefk haproxy 'nginx traefik'; do
   renders_fail "operator: controller '$bad' fails"            "operator.ingress.controller" op --set-string "operator.ingress.controller=$bad"
 done

@@ -552,3 +552,57 @@ the same for "readguard" outside the three operator.runtimeReadGuard* values. Ca
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+AB#10485: the ingress controller the workload Ingresses are written for - the explicit operator.ingress.controller, or
+derived from operator.ingress.className as the octo-mesh chart does (a class name that contains "traefik", in any
+case, means Traefik, any other ingress-nginx). Any other value fails the render. Also with operator.ingress {} or null.
+*/}}
+{{- define "octoMeshCommunicationOperator.ingressController" -}}
+{{- $ingressValues := .Values.operator.ingress | default dict }}
+{{- $controller := $ingressValues.controller | default "" | toString | trim | lower }}
+{{- if not $controller }}
+{{- $controller = ternary "traefik" "nginx" (contains "traefik" ($ingressValues.className | default "" | toString | lower)) }}
+{{- end }}
+{{- if not (has $controller (list "nginx" "traefik")) }}
+{{- fail (printf "operator.ingress.controller %q must be nginx or traefik (or empty to derive it from operator.ingress.className)" (toString $ingressValues.controller)) }}
+{{- end }}
+{{- $controller }}
+{{- end }}
+
+{{/*
+AB#10485: the HTTP activator under Traefik (operator.ingress.onDemand), as JSON: {"active":false} or
+{"active":true,"service":...,"read":...,"send":...,"body":...}. Active only with controller traefik and
+activatorService set; set under ingress-nginx it fails the render (nothing of it would apply there). Every value is
+checked with the operator's own rules (Service name an RFC 1035 label, whole seconds, a size such as 300m), because
+the values also become CEL literals of the ondemand-ingress guard; a malformed value fails the render.
+*/}}
+{{- define "octoMeshCommunicationOperator.onDemand" -}}
+{{- $ingressValues := .Values.operator.ingress | default dict }}
+{{- $onDemand := $ingressValues.onDemand | default dict }}
+{{- $service := $onDemand.activatorService | default "" | toString | trim }}
+{{- $controller := include "octoMeshCommunicationOperator.ingressController" . }}
+{{- if not $service }}
+{{- dict "active" false | toJson }}
+{{- else }}
+{{- if ne $controller "traefik" }}
+{{- fail "operator.ingress.onDemand.activatorService is set, but the ingress controller is nginx: the octo-ondemand class exists only under Traefik (AB#10485); with ingress-nginx the activator runs through operator.ingress.annotations. Leave it empty or set operator.ingress.controller traefik." }}
+{{- end }}
+{{- if not (regexMatch "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" $service) }}
+{{- fail "operator.ingress.onDemand.activatorService must be a Service name (RFC 1035 label: lower-case letters, digits and '-', starting with a letter, at most 63 characters)" }}
+{{- end }}
+{{- $read := $onDemand.proxyReadTimeout | default "600" | toString | trim }}
+{{- $send := $onDemand.proxySendTimeout | default "600" | toString | trim }}
+{{- $body := $onDemand.proxyBodySize | default "300m" | toString | trim }}
+{{- if not (regexMatch "^[1-9][0-9]{0,4}$" $read) }}
+{{- fail "operator.ingress.onDemand.proxyReadTimeout must be a whole number of seconds (1-99999)" }}
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]{0,4}$" $send) }}
+{{- fail "operator.ingress.onDemand.proxySendTimeout must be a whole number of seconds (1-99999)" }}
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]{0,5}[kmg]?$" $body) }}
+{{- fail "operator.ingress.onDemand.proxyBodySize must be a size such as 300m (digits, optional k, m or g)" }}
+{{- end }}
+{{- dict "active" true "service" $service "read" $read "send" $send "body" $body | toJson }}
+{{- end }}
+{{- end }}

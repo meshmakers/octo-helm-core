@@ -81,6 +81,37 @@ Notes for the switch:
 - Checks: `src/octo-mesh/tests/render-tests.sh` (section 10d) renders both variants; `src/octo-mesh/tests/traefik-e2e.sh`
   runs the Traefik objects against a real Traefik in a throwaway kind cluster.
 
+#### HTTP activator under Traefik (`octo-ondemand`)
+
+The HTTP activator (`services.communication.activatorEnabled`, AB#4923) holds the first request to a hibernated
+workload while it wakes. With ingress-nginx the operator projects the `nginx.ingress.kubernetes.io/default-backend`
+annotation through `operator.ingress.annotations`. Under Traefik it runs on its own Ingress class (AB#10485):
+
+- Traefik serves the class `octo-ondemand` through its ingress-nginx provider (`providers.kubernetesIngressNGINX` with
+  `ingressClass: octo-ondemand`, `controllerClass: meshmakers.io/octo-ondemand`, `ingressClassByName: true`,
+  `watchIngressWithoutClass: false`, plus an IngressClass `octo-ondemand` with that controller; octo-tools
+  `kubernetes/traefik-values.yaml`). That provider honours `default-backend` and the proxy timeouts.
+- The operator chart sets `operator.ingress.onDemand.activatorService` to the communication controller Service in
+  `operator.deploymentSiteNamespace` (with `operator.ingress.controller: traefik`; set under nginx it fails the
+  render). The operator then pins every workload Ingress to `octo-ondemand` with exactly four annotations:
+  `default-backend` = that Service, `proxy-read-timeout` / `proxy-send-timeout` (`600`) and `proxy-body-size`
+  (`300m`). A workload value that adds any other `nginx.ingress.kubernetes.io/*`, `traefik.ingress.kubernetes.io/*`
+  or `kubernetes.io/ingress.class` annotation refuses that workload's deploy.
+- Because that provider also honours dangerous annotations (`auth-url`, `server-alias`, snippets, another
+  `default-backend`), the operator chart renders, whenever the controller is Traefik, the ValidatingAdmissionPolicy
+  `<fullname>-<release namespace>-ondemand-ingress` (cluster-wide, `failurePolicy: Fail`, binding `Deny`; Kubernetes
+  1.30 or later): `octo-ondemand` only in `deploymentSiteNamespace` (while the activator is set) and in
+  `operator.ingress.onDemand.otherOperatorNamespaces`; there exactly the four pinned values, no other such
+  annotation, no `spec.defaultBackend`, no resource backend; nowhere the legacy class annotation naming
+  `octo-ondemand`; an IngressClass named `octo-ondemand` exactly when its controller is `meshmakers.io/octo-ondemand`,
+  and never the default class.
+- Every ingress-enabled workload moves to `octo-ondemand`, AlwaysOn ones too: the operator does not know a
+  workload's lifecycle mode. An adapter pool with an Ingress in a separate platform namespace (operator setting
+  `PlatformNamespace`, not rendered by this chart) is refused by the policy there (fail closed); keep pools in
+  `deploymentSiteNamespace` under Traefik with the activator.
+- Checks: `render-tests.sh` (operator section) renders values, env and the policy; `src/octo-mesh/tests/ondemand-guard-e2e.sh`
+  runs the policy against a real API server in a throwaway kind cluster (abuse cases V1-V8 of AB#10485).
+
 ### Generate a new key pair for the Identity Server
 
 Create Private/Public Key
