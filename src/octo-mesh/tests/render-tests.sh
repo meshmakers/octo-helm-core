@@ -1159,7 +1159,7 @@ done
 for bad in 0 300M 300mb 1t "3'00m" '1000000m' ' '; do
 renders_fail "onDemand: proxyBodySize '$bad' fails"              "proxyBodySize must be a size" op "${OD[@]}" --set-string "operator.ingress.onDemand.proxyBodySize=$bad"
 done
-G="$(guardOf "${OD[@]}" --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1')"
+G="$(guardOf "${OD[@]}" -n default --set 'operator.ingress.onDemand.otherOperatorNamespaces[0]=octo-op-edge1')"
 check "guard: one policy and one binding"                       test "$(grep -c '^kind: ValidatingAdmissionPolicy$' <<<"$G") $(grep -c '^kind: ValidatingAdmissionPolicyBinding$' <<<"$G")" = "1 1"
 check "guard: cluster-scoped name carries the release namespace" test "$(grep -c '^  name: communication-operator-default-ondemand-ingress$' <<<"$G")" = 2
 check "guard: name follows the release namespace"               grep -q '^  name: communication-operator-octo-op-ondemand-ingress$' <<<"$(guardOf "${OD[@]}" -n octo-op)"
