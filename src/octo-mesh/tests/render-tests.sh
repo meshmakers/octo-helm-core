@@ -13,6 +13,7 @@
 # Blueprint catalog variables on the communication controller (AB#6550).
 # Unbounded runtime query guard mode and page limit of the asset repository (AB#10746).
 # Bot fixup scripts switch (AB#10868).
+# Backups of blueprint updates (AB#11302).
 # Deployment progress deadline per service (AB#11825). Traefik ingress variant (AB#10485).
 # Needs only `helm` (no cluster). Run from anywhere: src/octo-mesh/tests/render-tests.sh
 set -euo pipefail
@@ -1987,6 +1988,48 @@ PDMSG="services.communication.progressDeadlineSeconds must be a whole number of 
 for v in 0 -1 3601 1.5 '"1500"' true '[1500]'; do
 renders_fail "progress deadline: $v fails" "$PDMSG" render --set-json "services.communication.progressDeadlineSeconds=$v"
 done
+
+# 44. AB#11302: backups of blueprint updates (services.assetRepository.blueprintSnapshots.enabled,
+# OCTO_BLUEPRINTSNAPSHOTS__ENABLED), asset repository only, rendered only when set.
+BSK=services.assetRepository.blueprintSnapshots
+BSMSG="$BSK.enabled must be true or false (a YAML boolean), got"
+BSHINT="is not supported: the backups of blueprint updates are switched at $BSK.enabled"
+bs() { tr -d '\r' <<<"$OUT" | grep -A1 'name: OCTO_BLUEPRINTSNAPSHOTS__ENABLED$' | grep -o 'value: .*'; }
+BSF="$(mktemp)"
+bsfile() { printf 'services:\n  assetRepository:\n    blueprintSnapshots:\n      enabled: %s\n' "$1" >"$BSF"; render -f "$BSF"; }
+BSBASE="$(render | tr -d '\r')"
+check "blueprint snapshots: default renders no BLUEPRINTSNAPSHOTS variable" test "$(grep -ci 'BLUEPRINTSNAPSHOTS' <<<"$BSBASE")" = 0
+for v in true false; do
+OUT="$(render --set $BSK.enabled=$v)"
+check "blueprint snapshots: enabled=$v (--set) renders it once as \"$v\"" test "$(grep -c 'OCTO_BLUEPRINTSNAPSHOTS' <<<"$OUT") $(bs)" = "1 value: \"$v\""
+OUT="$(bsfile $v)"
+check "blueprint snapshots: enabled: $v (values file) renders it once as \"$v\"" test "$(grep -c 'OCTO_BLUEPRINTSNAPSHOTS' <<<"$OUT") $(bs)" = "1 value: \"$v\""
+check "blueprint snapshots: enabled: $v adds only its two lines" test "$(tr -d '\r' <<<"$OUT" | awk '/name: OCTO_BLUEPRINTSNAPSHOTS__ENABLED$/ {skip=1; next} skip {skip=0; next} {print}')" = "$BSBASE"
+check "blueprint snapshots: enabled: $v is rendered in the asset repository Deployment only" test "$(tr -d '\r' <<<"$OUT" | awk 'BEGIN{RS="\n---\n"} /OCTO_BLUEPRINTSNAPSHOTS__ENABLED/' | grep -E '^kind:|^  name:' | tr '\n' ' ')" = 'kind: Deployment   name: t-asset-rep-services '
+done
+check "blueprint snapshots: enabled: null renders the same chart as unset" test "$(bsfile null | tr -d '\r')" = "$BSBASE"
+check "blueprint snapshots: a null map renders the same chart as unset" test "$(render --set $BSK=null | tr -d '\r')" = "$BSBASE"
+OUT="$(render --set services.assetRepository.deploy=false --set $BSK.enabled=true)"
+check "blueprint snapshots: deploy false renders no switch" test "$(grep -c 'OCTO_BLUEPRINTSNAPSHOTS' <<<"$OUT")" = 0
+renders_fail "blueprint snapshots: quoted \"true\" fails (--set-string)" "$BSMSG 'true'" render --set-string $BSK.enabled=true
+renders_fail "blueprint snapshots: quoted \"false\" fails (values file)" "$BSMSG 'false'" bsfile '"false"'
+renders_fail "blueprint snapshots: text fails"             "$BSMSG 'Enabled'" render --set $BSK.enabled=Enabled
+renders_fail "blueprint snapshots: empty text fails"       "$BSMSG ''" render --set-string $BSK.enabled=
+renders_fail "blueprint snapshots: 1 fails"                "$BSMSG '1'" render --set $BSK.enabled=1
+renders_fail "blueprint snapshots: 0 fails (values file)"  "$BSMSG '0'" bsfile 0
+renders_fail "blueprint snapshots: a list fails"           "$BSMSG '[true]'" bsfile '[true]'
+renders_fail "blueprint snapshots: invalid value fails with deploy false" "$BSMSG 'on'" render --set-string $BSK.enabled=on --set services.assetRepository.deploy=false
+renders_fail "blueprint snapshots: a plain true instead of the map fails" "$BSK must be a map with the key enabled, got 'true'" render --set $BSK=true
+renders_fail "blueprint snapshots: a plain false instead of the map fails" "$BSK must be a map with the key enabled, got 'false'" render --set $BSK=false
+renders_fail "blueprint snapshots: unknown key fails"      "$BSK.keepPerBlueprint is not a known value (enabled)" render --set $BSK.keepPerBlueprint=9
+renders_fail "blueprint snapshots: wrongly cased enabled fails" "$BSK.Enabled is not a known value (enabled)" render --set $BSK.Enabled=true
+for k in BlueprintSnapshots blueprint_snapshots blueprintSnapshot; do
+renders_fail "blueprint snapshots: look-alike key $k fails" "services.assetRepository.$k $BSHINT" render --set services.assetRepository.$k.enabled=true
+done
+renders_fail "blueprint snapshots: on another service fails" "services.bot.blueprintSnapshots $BSHINT" render --set services.bot.blueprintSnapshots.enabled=true
+renders_fail "blueprint snapshots: under services fails"   "services.blueprintSnapshots $BSHINT" render --set services.blueprintSnapshots.enabled=true
+renders_fail "blueprint snapshots: at the root fails"      "blueprintSnapshots $BSHINT" render --set blueprintSnapshots.enabled=true
+rm -f "$BSF"
 
 # AB#11834: every values key of the charts that renders a routed host is a key the controller reads
 # (host-key-contract.sh, rules in workload-host-key-rule.txt).

@@ -396,6 +396,62 @@ notice. Called from deployment.yaml with the chart root; renders nothing.
 {{- end }}
 
 {{/*
+AB#11302: backups of blueprint updates of the asset repository (BlueprintSnapshots:Enabled). Rendered only when
+services.assetRepository.blueprintSnapshots.enabled is set; unset or null renders nothing and the service keeps its own
+default (off). Checked by octo-mesh.blueprint-snapshots-check.
+*/}}
+{{- define "octo-mesh.blueprint-snapshots-env" -}}
+{{- $bs := .svc.blueprintSnapshots | default dict }}
+{{- if kindIs "bool" $bs.enabled }}
+- name: OCTO_BLUEPRINTSNAPSHOTS__ENABLED
+  value: {{ $bs.enabled | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+AB#11302: checks services.assetRepository.blueprintSnapshots once per render, also when the asset repository is not
+deployed (deploy: false). Fails the render on: blueprintSnapshots that is not a map, a key under it other than enabled,
+enabled that is not a YAML boolean (a quoted "true" too), and a key that looks like the switch (lower-cased, only a-z kept,
+containing "blueprintsnapshot") at the root, under services or under a service other than exactly
+services.assetRepository.blueprintSnapshots - such a value would be ignored without notice. Called from deployment.yaml
+with the chart root; renders nothing.
+*/}}
+{{- define "octo-mesh.blueprint-snapshots-check" -}}
+{{- $hint := "is not supported: the backups of blueprint updates are switched at services.assetRepository.blueprintSnapshots.enabled" }}
+{{- range $k, $_ := .Values }}
+{{- if contains "blueprintsnapshot" (regexReplaceAll "[^a-z]" (lower $k) "") }}
+{{- fail (printf "%s %s" $k $hint) }}
+{{- end }}
+{{- end }}
+{{- range $name, $svc := .Values.services }}
+{{- if contains "blueprintsnapshot" (regexReplaceAll "[^a-z]" (lower $name) "") }}
+{{- fail (printf "services.%s %s" $name $hint) }}
+{{- end }}
+{{- if kindIs "map" $svc }}
+{{- range $k, $_ := $svc }}
+{{- if and (contains "blueprintsnapshot" (regexReplaceAll "[^a-z]" (lower $k) "")) (not (and (eq $name "assetRepository") (eq $k "blueprintSnapshots"))) }}
+{{- fail (printf "services.%s.%s %s" $name $k $hint) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $bs := (.Values.services.assetRepository | default dict).blueprintSnapshots }}
+{{- if not (kindIs "invalid" $bs) }}
+{{- if not (kindIs "map" $bs) }}
+{{- fail (printf "services.assetRepository.blueprintSnapshots must be a map with the key enabled, got '%v'" $bs) }}
+{{- end }}
+{{- range $k, $_ := $bs }}
+{{- if ne $k "enabled" }}
+{{- fail (printf "services.assetRepository.blueprintSnapshots.%s is not a known value (enabled)" $k) }}
+{{- end }}
+{{- end }}
+{{- if and (not (kindIs "invalid" $bs.enabled)) (not (kindIs "bool" $bs.enabled)) }}
+{{- fail (printf "services.assetRepository.blueprintSnapshots.enabled must be true or false (a YAML boolean), got '%v'" $bs.enabled) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
 AB#5560 bot storage env: pre-sweep backup path on the PVC and OCTO_ARTIFACTSTORAGE__* (config section
 ArtifactStorage, octo-common-services AB#5561). Credentials only as secretKeyRef into an existing Secret.
 Renders nothing with the defaults.

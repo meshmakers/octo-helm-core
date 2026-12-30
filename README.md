@@ -595,6 +595,26 @@ and roll it out with the octo-mesh CD. test-2 first; staging-1, prod-1 and prod-
 cluster. Rollback: set `mode: "Warn"` (or remove the key) and run the octo-mesh CD again. The service reads the options
 per query; the changed environment variable restarts the asset repository pods with the rollout.
 
+### Backups of blueprint updates (AB#11302)
+
+The asset repository can save the values a blueprint update or install overwrites before the first change
+(octo-asset-repo-services `docs/blueprint-snapshots.md`). With backups on, an operation that cannot save them stops before
+it changes anything, unless the caller accepts to go on without a backup.
+
+| Value | Default | Rendered variable (asset repository only, only when set) |
+| --- | --- | --- |
+| `services.assetRepository.blueprintSnapshots.enabled` = `true` \| `false` (YAML boolean) | unset | `OCTO_BLUEPRINTSNAPSHOTS__ENABLED` = `"true"` / `"false"` |
+
+Unset or `null` renders nothing: the manifests stay as before and the service keeps its own default, which is off. The
+render fails, also with `deploy: false`, on a value that is not a YAML boolean (also a quoted `"true"`), a key under
+`blueprintSnapshots` other than `enabled`, a `blueprintSnapshots` that is no map, and a look-alike key
+(`BlueprintSnapshots`, `blueprint_snapshots`, `blueprintSnapshot`) or the value at the root, under `services` or on another
+service. Render tests section 44.
+
+Switch a cluster on only when the conditions in that document are met: every service that reads runtime entities withholds
+the saved content, and the engine follows the same rule for revived archived entities. Test clusters first; a production
+cluster only with the developer's go. Saved values stay readable after the switch is turned off again.
+
 ### Refinery Studio: Azure DevOps link base (AB#10170)
 
 The Decisions page of Refinery Studio links a decision request's `AB#<id>` reference to

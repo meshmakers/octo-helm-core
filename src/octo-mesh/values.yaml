@@ -673,6 +673,15 @@ services:
     runtimeQueryGuard:
       mode: Warn
       maxPageSize: 1000
+    # Backups of blueprint updates (AB#11302, configuration BlueprintSnapshots:Enabled, octo-asset-repo-services
+    # docs/blueprint-snapshots.md): an update or install of a blueprint saves the values it overwrites before its first
+    # change, and stops when it cannot save them. Rendered as OCTO_BLUEPRINTSNAPSHOTS__ENABLED on this service only.
+    #   null  - default: nothing is rendered, the service keeps its own default (off).
+    #   true  - backups on; false - backups off, written out.
+    # Only a YAML boolean is accepted: a quoted "true" fails the render, as does another key under blueprintSnapshots or
+    # the value at another place. Switch a cluster on only after the conditions in that document are met.
+    blueprintSnapshots:
+      enabled: null
     # CK method idempotency (AB#8280). Key id of the fingerprint key
     # (Methods:Idempotency:Fingerprint:Current:Id, 1-64 chars of A-Za-z0-9._-). The id is public and stored
     # with every fingerprint; the secret half is secrets.methodsFingerprintCurrentSecret. Empty (default) =
