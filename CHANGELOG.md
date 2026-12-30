@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added (AB#11302)
+- **octo-mesh: value `services.assetRepository.blueprintSnapshots.enabled`** (YAML boolean, unset by default), rendered as
+  `OCTO_BLUEPRINTSNAPSHOTS__ENABLED` on the asset repository only when it is set: the switch of the backups a blueprint
+  update writes before its first change. Unset renders the same manifests as before, and the service keeps them off. A value
+  that is not a YAML boolean, an unknown key under `blueprintSnapshots`, a non-map `blueprintSnapshots`, a look-alike key and
+  the value at another place fail the render. **Release order:** this chart before any cluster values set the key, since an
+  older chart ignores it. Render tests section 44.
+
 ### Added (AB#10485, security): path backends of the octo-ondemand guard
 - **octo-mesh-communication-operator: `operator.ingress.onDemand.platformServices`** (default `[]`, RFC 1035 labels,
   a malformed entry fails the render). The ValidatingAdmissionPolicy `<fullname>-<namespace>-ondemand-ingress` now

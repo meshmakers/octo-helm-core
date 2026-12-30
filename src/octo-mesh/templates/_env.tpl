@@ -415,6 +415,7 @@ byte counts never render in float notation (1.048576e+08).
 {{- end }}
 {{ include "octo-mesh.runtime-query-env" (dict "runtimeQuery" .global.Values.services.assetRepository.runtimeQuery) }}
 {{ include "octo-mesh.runtime-query-guard-env" (dict "cfg" .global.Values.services.assetRepository.runtimeQueryGuard) }}
+{{- include "octo-mesh.blueprint-snapshots-env" . }}
 
 {{- else if eq .name "bot" -}}
 {{- $name := "OCTO_BOT" }}
