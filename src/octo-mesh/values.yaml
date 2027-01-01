@@ -321,6 +321,13 @@ ingress:
   # ingress.annotations (e.g. a cluster overlay) takes precedence over this
   # value. Empty = no annotation (nginx default 1m).
   proxyBodySize: "110m"
+  # AB#10485: Traefik only (ingress-nginx ignores it). The body-size Middleware buffers the request only and streams
+  # every response (disableResponseBuffer), as ingress-nginx did: downloads, SSE and SignalR are not held back.
+  # memRequestBodySize bounds the memory a request body takes at the edge (buffering.memRequestBodyBytes, nginx size
+  # syntax); the rest of a body up to proxyBodySize is spooled to a temporary file of the Traefik pod. Empty or
+  # removed = 1m; 0 fails the render.
+  traefik:
+    memRequestBodySize: "1m"
   # AB#7265 (SECURITY): CORS on error responses without reflection.
   # The ingress NEVER reflects $http_origin and NEVER sets Access-Control-Allow-Credentials
   # (the former configuration-snippet did both on every response of every host; since tenant

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Fixed (AB#10485, security): the core Traefik body-size Middleware streams responses
+- **octo-mesh, Traefik only: `<release>-body-size` buffers the request only.** The buffering Middleware held every
+  response back until its end (Traefik buffers responses unless told otherwise), where ingress-nginx streamed them:
+  file downloads, SSE and SignalR arrived only when complete. It now sets `disableResponseBuffer: true`, as the Pro
+  charts do (octo-helm-pro#27), and bounds the memory of a buffered request body with `memRequestBodyBytes` from the
+  new value **`ingress.traefik.memRequestBodySize`** (nginx size syntax, default `1m`; empty or removed also means
+  `1m`; `0`, a fraction, an unreadable size and a non-map `ingress.traefik` fail the render). The rest of a body up to
+  `proxyBodySize` is spooled to a temporary file of the Traefik pod. With ingress-nginx the manifests are
+  byte-identical to before. Render tests section 10d (Tyr follow-up F2).
+  **Release order:** a helm-core train before prod-1 switches to Traefik.
+- **octo-mesh-communication-operator, Traefik only: RBAC for `traefik.io` `middlewares`.** The operator role
+  (`Role` with `rbac.scope: namespace`, else `ClusterRole`, like its Ingress rule) grants `get`, `list`, `watch`,
+  `create`, `patch`, `update` and `delete` on `middlewares` of `traefik.io`, so the operator can write a body-size
+  Middleware per workload by server-side apply (octo-communication-operator, AB#10485 F1); without it such a deploy
+  fails closed. Named verbs, Middlewares only. Rendered only when the controller is Traefik; under ingress-nginx the
+  role is byte-identical to before. **Merge order:** this chart before the operator release that writes Middlewares.
+  Render tests in the operator account section.
+
 ### Added (AB#11302)
 - **octo-mesh: value `services.assetRepository.blueprintSnapshots.enabled`** (YAML boolean, unset by default), rendered as
   `OCTO_BLUEPRINTSNAPSHOTS__ENABLED` on the asset repository only when it is set: the switch of the backups a blueprint

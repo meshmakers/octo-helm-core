@@ -61,7 +61,7 @@ release (needs Traefik v3.6.2 or later with the `kubernetesCRD` and `kubernetesI
 |------|---------------|---------|
 | `/metrics` answers 404 on every host (AB#5868) | snippet `return 404` | IngressRoute `<release>-metrics-guard`: path regex `(?i)^/+metrics(/.*)?$`, priority 100000, Middleware `ipAllowList` with `rejectStatusCode: 404` that admits no client |
 | CORS allowlist `ingress.cors.allowedOrigins`, also on 502/503 (AB#7265) | snippet `more_set_headers` | IngressRoute `<release>-cors`: one route per host and origin matching the exact `Origin` header (priority 50000), Middleware `<release>-cors-<n>` with `customResponseHeaders` |
-| Body size `ingress.proxyBodySize` (AB#6174) | `proxy-body-size` | Middleware `<release>-body-size` (`buffering.maxRequestBodyBytes`) on the Ingress and the CORS routes |
+| Body size `ingress.proxyBodySize` (AB#6174) | `proxy-body-size` | Middleware `<release>-body-size` (`buffering.maxRequestBodyBytes`, `memRequestBodyBytes` from `ingress.traefik.memRequestBodySize`, `disableResponseBuffer: true`) on the Ingress and the CORS routes |
 
 Notes for the switch:
 
@@ -72,6 +72,11 @@ Notes for the switch:
 - The buffering middleware reads a body up to the limit before it forwards it (nginx does too unless
   `proxy-request-buffering: off`). `ingress.proxyBodySize: ""` or `"0"` removes the limit and streams the body; the
   services keep their own limits.
+- It buffers the request only (AB#10485): `disableResponseBuffer: true`, so downloads, SSE and SignalR responses are
+  streamed as with ingress-nginx instead of being held back until their end. A request body is kept in memory up to
+  `ingress.traefik.memRequestBodySize` (nginx size syntax, default `1m`; empty or removed also means `1m`; `0`, a
+  fraction or an unreadable size fails the render) and spooled to a temporary file of the Traefik pod beyond that, so
+  a 110m upload does not take 110 MiB of Traefik memory. ingress-nginx ignores the value.
 - Middlewares named in `traefik.ingress.kubernetes.io/router.middlewares` stay on the Ingress, after the body size
   middleware, and are added to the CORS routes, so an allowlisted `Origin` does not skip them.
   `router.entrypoints` and `router.tls.certresolver` are carried over to the IngressRoutes as well.
@@ -712,6 +717,8 @@ helm install --namespace octo-operator-system --values ./examples/operator-sampl
 The chart renders a ServiceAccount for the operator, named like the operator (`fullnameOverride`, default `communication-operator`), in the release namespace. The operator pod runs as that account, and the `ClusterRoleBinding` (or the `RoleBinding` with `rbac.scope: namespace`) names only it. The account `default` gets no rights: workloads share the namespace and run as `default` unless their chart renders an account. No value selects the account, and `fullnameOverride: default` fails the render, also with white space around it.
 
 On ServiceAccounts the role grants `get`, `list`, `watch`, `create`, `update`, `patch` and `delete`, in both scopes. That is what helm needs for charts that render an account. It is not `*`, because `*` includes the `impersonate` verb. Only that verb is removed; the operator can still act as a ServiceAccount in another way. The role keeps `*` on Secrets, so the operator can create a Secret of type `kubernetes.io/service-account-token` annotated with any ServiceAccount in reach of the role (with `rbac.scope: cluster` those of all namespaces) and read the token the token controller writes into it. That is the same reach the `impersonate` verb gave. The operator also creates workloads, so treat its account as being as privileged as every ServiceAccount in its scope.
+
+Under Traefik (`operator.ingress.controller: traefik`, or a `operator.ingress.className` that contains `traefik`) the role also grants `get`, `list`, `watch`, `create`, `patch`, `update` and `delete` on `middlewares` of the API group `traefik.io`, in the same scope as the Ingresses (AB#10485): the operator writes a body-size Middleware per workload by server-side apply and deletes it with the workload. No other `traefik.io` kind and no `*`. Under ingress-nginx the role renders as before.
 
 **Upgrade from a chart that bound `default`.** Nothing to set; `--reuse-values` works too, because there is no new value. The binding keeps its name and role, and helm replaces its subject in place, so `default` loses the rights with the upgrade. The operator pod that still runs as `default` loses them at that moment, and the new pod has them from its start, so the operator is without rights for the length of its own restart (about 21 seconds on a test cluster). A workload deploy that runs in this window can fail; upgrade while none is running, and use `--wait` so that a new pod that does not start is noticed. A `helm rollback` to the earlier revision, also the automatic one of `--atomic`, binds `default` again and deletes the operator's account. The operator pod must then run as `default` too: the chart renders the account in `serviceAccountName` and in the deprecated `serviceAccount`, because the API server fills in the second field and helm removes only what it rendered. Check it after a rollback with `kubectl get deployment <operator> -o jsonpath='{.spec.template.spec.serviceAccountName}'`; an empty output or `default` is correct, any other name points to a deleted account, and no operator pod can start.
 

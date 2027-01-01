@@ -320,6 +320,48 @@ check "traefik: 512k = 524288 bytes"                         grep -qF 'maxReques
 for bad in 10mb 1.5m -1 1t '1m;'; do
   renders_fail "traefik: body size '$bad' fails"              "nginx size syntax" render --set ingress.className=traefik --set-string "ingress.proxyBodySize=$bad"
 done
+# AB#10485 (Tyr F2): the body-size Middleware buffers the request only, with a bounded memory spool, and streams every
+# response as ingress-nginx did (downloads, SSE, SignalR). ingress.traefik.memRequestBodySize, default 1m.
+BS() { kd Middleware t-octo-mesh-body-size; }
+OUT="$TOUT"
+check "traefik: body-size Middleware streams responses (disableResponseBuffer)" grep -qxF '    disableResponseBuffer: true' <<<"$(BS)"
+check "traefik: body-size Middleware keeps request buffering on" bash -c '! grep -q "disableRequestBuffer" <<<"$0"' "$(BS)"
+check "traefik: default request memory spool 1m = 1048576 bytes" grep -qxF '    memRequestBodyBytes: 1048576' <<<"$(BS)"
+check "traefik: no response body limit or spool"            bash -c '! grep -qE "maxResponseBodyBytes|memResponseBodyBytes" <<<"$0"' "$OUT"
+check "traefik: every buffering block streams responses"    test "$(grep -c '^  buffering:$' <<<"$OUT")" = "$(grep -cxF '    disableResponseBuffer: true' <<<"$OUT")"
+check "traefik: exactly one buffering block"                test "$(grep -c '^  buffering:$' <<<"$OUT")" = 1
+for mem in 512k:524288 8m:8388608 4096:4096 2M:2097152; do
+  OUT="$(render -n octo --set ingress.className=traefik --set-string "ingress.traefik.memRequestBodySize=${mem%%:*}")"
+  check "traefik: memRequestBodySize ${mem%%:*} = ${mem##*:} bytes" grep -qxF "    memRequestBodyBytes: ${mem##*:}" <<<"$(BS)"
+  check "traefik: memRequestBodySize ${mem%%:*} keeps the body limit" grep -qxF '    maxRequestBodyBytes: 115343360' <<<"$(BS)"
+done
+OUT="$(render -n octo --set ingress.className=traefik --set ingress.traefik.memRequestBodySize=65536)"
+check "traefik: memRequestBodySize as a number (65536)"     grep -qxF '    memRequestBodyBytes: 65536' <<<"$(BS)"
+MEMF="$TMP/traefik-mem-request.yaml"
+printf 'ingress:\n  traefik:\n    memRequestBodySize: 2097152\n' >"$MEMF"
+OUT="$(render -n octo --set ingress.className=traefik -f "$MEMF")"
+check "traefik: memRequestBodySize as a number in a values file" grep -qxF '    memRequestBodyBytes: 2097152' <<<"$(BS)"
+for unset in 'ingress.traefik.memRequestBodySize=null' 'ingress.traefik=null'; do
+  OUT="$(render -n octo --set ingress.className=traefik --set "$unset")"
+  check "traefik: $unset keeps the 1m spool"               grep -qxF '    memRequestBodyBytes: 1048576' <<<"$(BS)"
+done
+OUT="$(render -n octo --set ingress.className=traefik --set-string ingress.traefik.memRequestBodySize=)"
+check "traefik: empty memRequestBodySize keeps the 1m spool" grep -qxF '    memRequestBodyBytes: 1048576' <<<"$(BS)"
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-body-size=4m' --set-string ingress.traefik.memRequestBodySize=256k \
+  --set 'ingress.cors.allowedOrigins={https://studio.example.test}')"
+check "traefik: annotation limit 4m with 256k spool"         test "$(grep -cxE '    (maxRequestBodyBytes: 4194304|memRequestBodyBytes: 262144|disableResponseBuffer: true)' <<<"$(BS)")" = 3
+check "traefik: CORS routes use the same streaming Middleware" test "$(grep -cF 'name: t-octo-mesh-body-size' <<<"$(kd IngressRoute t-octo-mesh-cors)")" = 5
+for bad in 0 0k 10mb 1.5m -1 1t '1m;' 9999999999; do
+  renders_fail "traefik: memRequestBodySize '$bad' fails"  "ingress.traefik.memRequestBodySize" render --set ingress.className=traefik --set-string "ingress.traefik.memRequestBodySize=$bad"
+done
+renders_fail "traefik: fractional memRequestBodySize via --set fails" "nginx size syntax" render --set ingress.className=traefik --set ingress.traefik.memRequestBodySize=1.5
+printf 'ingress:\n  traefik:\n    memRequestBodySize: 1048576.5\n' >"$MEMF"
+renders_fail "traefik: fractional memRequestBodySize number in a values file fails" "must be a whole number" render --set ingress.className=traefik -f "$MEMF"
+printf 'ingress:\n  traefik:\n    memRequestBodySize: 0\n' >"$MEMF"
+renders_fail "traefik: memRequestBodySize number 0 in a values file fails" "must be more than 0 bytes" render --set ingress.className=traefik -f "$MEMF"
+renders_fail "traefik: non-map ingress.traefik fails"       "ingress.traefik must be a map" render --set ingress.className=traefik --set-string ingress.traefik=1m
+OUT="$(render -n octo --set ingress.className=traefik --set-string ingress.proxyBodySize=0)"
+check "traefik: proxyBodySize 0: no buffering at all (request and response stream)" bash -c '! grep -q "buffering:" <<<"$0"' "$OUT"
 # Own router middlewares stay on the Ingress (after the body size) and are carried over to the CORS routes
 OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares=octo-auth@kubernetescrd' \
   --set 'ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}')"
@@ -1823,6 +1865,23 @@ for rbac_scope in cluster namespace; do
     test "$(verbs_on $role_kind jobs)" = "get list watch create update patch delete"
   check "operator PVCs ($rbac_scope): no right on namespaces" \
     test -z "$(verbs_on $role_kind namespaces)"
+  # AB#10485: under ingress-nginx the role has no traefik.io rule at all.
+  check "operator middlewares ($rbac_scope): nginx grants nothing on traefik.io" \
+    test "$(verbs_on $role_kind middlewares)|$(grep -c 'traefik.io' <<<"$(documents_of_kind $role_kind)" || true)" = "|0"
+  # AB#10485: under Traefik the operator writes a body-size Middleware per workload (server-side apply), in the same
+  # scope as its Ingresses; named verbs, Middlewares only, no other traefik.io kind.
+  for tctl in '--set operator.ingress.controller=traefik' '--set operator.ingress.className=traefik'; do
+    # shellcheck disable=SC2086
+    OUT="$(op --namespace octo --set rbac.scope=$rbac_scope --set operator.deploymentSiteNamespace=octo $tctl)"
+    check "operator middlewares ($rbac_scope, $tctl): named verbs on traefik.io middlewares" \
+      test "$(verbs_on $role_kind middlewares)" = "get list watch create patch update delete"
+    check "operator middlewares ($rbac_scope, $tctl): the traefik.io rule names only middlewares" \
+      test "$(documents_of_kind $role_kind | tr -d "\"'" | awk '/^- apiGroups:/ {g=0} /^  - traefik.io$/ {g=1; next} g && /^  - / {print $2}' | tr '\n' ' ')" = "middlewares get list watch create patch update delete "
+    check "operator middlewares ($rbac_scope, $tctl): one traefik.io rule, no wildcard" \
+      test "$(grep -c '^  - traefik.io$' <<<"$(documents_of_kind $role_kind)")|$(verbs_on $role_kind ingressroutes)" = "1|"
+    check "operator middlewares ($rbac_scope, $tctl): still no right on roles and bindings" \
+      bash -c '[ -n "$0" ] && ! grep -qE "rbac\." <<<"$0"' "$(granted_api_groups $role_kind)"
+  done
 done
 OUT="$(op --namespace octo --set fullnameOverride=edge-operator)"
 check "operator account: fullnameOverride names account, pod and binding alike" \
