@@ -25,6 +25,7 @@
 {{- $origins := include "octo-mesh.ingress-cors-origins" . | fromJsonArray }}
 {{- $bodyBytes := include "octo-mesh.ingress-body-bytes" . | atoi }}
 {{- $memRequestBytes := include "octo-mesh.ingress-traefik-mem-request-bytes" . | atoi }}
+{{- if and $bodyBytes (gt $memRequestBytes $bodyBytes) }}{{ $memRequestBytes = $bodyBytes }}{{ end }}
 {{- $annotations := .Values.ingress.annotations | default dict }}
 {{- $classAnnotation := dict }}
 {{- with .Values.ingress.className }}

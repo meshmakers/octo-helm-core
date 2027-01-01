@@ -318,6 +318,11 @@ operator:
     # fails the render. With traefik the operator leaves nginx.ingress.kubernetes.io/* annotations out of every
     # workload (the HTTP activator's default-backend included, unless onDemand.activatorService below is set).
     controller: ""
+    # AB#10485: Traefik only. The operator writes a body-size Middleware (traefik.io) per workload; the right to do so
+    # is a Role plus RoleBinding (templates/operator-middleware-role.yaml) in deploymentSiteNamespace and in these
+    # further namespaces the operator deploys workloads to (namespace names), never cluster-wide, also with
+    # rbac.scope cluster. Default none: only deploymentSiteNamespace.
+    middlewareNamespaces: []
     # AB#10485: the HTTP activator (AB#4923) under Traefik. Only with controller traefik; set under nginx it fails
     # the render. With activatorService set, the operator pins every ingress-enabled workload to the Ingress class
     # octo-ondemand, which Traefik serves through its ingress-nginx provider (octo-tools kubernetes/traefik-values.yaml:

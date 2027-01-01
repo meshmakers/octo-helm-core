@@ -325,7 +325,7 @@ ingress:
   # every response (disableResponseBuffer), as ingress-nginx did: downloads, SSE and SignalR are not held back.
   # memRequestBodySize bounds the memory a request body takes at the edge (buffering.memRequestBodyBytes, nginx size
   # syntax); the rest of a body up to proxyBodySize is spooled to a temporary file of the Traefik pod. Empty or
-  # removed = 1m; 0 fails the render.
+  # removed = 1m; 0 and more than 64m fail the render; a value above proxyBodySize renders as proxyBodySize.
   traefik:
     memRequestBodySize: "1m"
   # AB#7265 (SECURITY): CORS on error responses without reflection.

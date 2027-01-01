@@ -95,24 +95,6 @@ rules:
   - ingresses
   verbs:
   - '*'
-{{- if eq (include "octoMeshCommunicationOperator.ingressController" .) "traefik" }}
-# AB#10485: under Traefik the operator writes a body-size Middleware per workload (server-side apply: an HTTP PATCH,
-# so `patch` is needed even to create it) and deletes it with the workload. Named verbs, Middlewares only (no
-# IngressRoute, no other traefik.io kind), same scope as the Ingress rule above. Rendered only under Traefik, so the
-# role under ingress-nginx is unchanged.
-- apiGroups:
-  - traefik.io
-  resources:
-  - middlewares
-  verbs:
-  - get
-  - list
-  - watch
-  - create
-  - patch
-  - update
-  - delete
-{{- end }}
 - apiGroups:
   - ""
   resources:

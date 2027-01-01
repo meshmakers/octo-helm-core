@@ -69,8 +69,9 @@ for ingress-nginx, so a cluster overlay written for nginx keeps its limit after 
 AB#10485: memRequestBodyBytes of the Traefik body-size Middleware, from ingress.traefik.memRequestBodySize (nginx size
 syntax, default 1m). Traefik keeps a request body up to this size in memory and spools the rest to a temporary file, so
 the memory an upload takes at the edge stays bounded whatever maxRequestBodyBytes allows. An absent, null or empty value
-means 1m, so the bound is never dropped by omission; 0, a fraction, a size nginx would not read and a non-map
-ingress.traefik fail the render.
+means 1m, so the bound is never dropped by omission; 0, more than 64m, a fraction, a size nginx would not read and a
+non-map ingress.traefik fail the render. The template renders at most maxRequestBodyBytes (a spool larger than the
+limit means nothing).
 */}}
 {{- define "octo-mesh.ingress-traefik-mem-request-bytes" -}}
 {{- $cfg := .Values.ingress.traefik -}}
@@ -95,6 +96,10 @@ ingress.traefik fail the render.
 {{- $n := include "octo-mesh.ingress-size-bytes" $s | atoi -}}
 {{- if le $n 0 -}}
 {{- fail (printf "ingress.traefik.memRequestBodySize %q must be more than 0 bytes (AB#10485)" $s) -}}
+{{- end -}}
+{{- /* Tyr AB#10485: a huge value would lift the memory bound in effect, so 64m is the ceiling. */ -}}
+{{- if gt $n 67108864 -}}
+{{- fail (printf "ingress.traefik.memRequestBodySize %q must be at most 64m: larger request bodies are spooled to disk, not held in memory (AB#10485)" $s) -}}
 {{- end -}}
 {{- $n -}}
 {{- end -}}

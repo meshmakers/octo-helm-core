@@ -362,6 +362,38 @@ renders_fail "traefik: memRequestBodySize number 0 in a values file fails" "must
 renders_fail "traefik: non-map ingress.traefik fails"       "ingress.traefik must be a map" render --set ingress.className=traefik --set-string ingress.traefik=1m
 OUT="$(render -n octo --set ingress.className=traefik --set-string ingress.proxyBodySize=0)"
 check "traefik: proxyBodySize 0: no buffering at all (request and response stream)" bash -c '! grep -q "buffering:" <<<"$0"' "$OUT"
+# Tyr abuse case "memRequestBodySize set far above maxRequestBodyBytes (e.g. 999999999g) effectively removes the memory
+# bound": more than 64m fails the render, and the spool never exceeds the body limit (Kassandra minor 1).
+for huge in 999999999g 65m 67108865 1g; do
+  renders_fail "traefik: memRequestBodySize '$huge' above the 64m ceiling fails" "must be at most 64m" render --set ingress.className=traefik --set-string "ingress.traefik.memRequestBodySize=$huge"
+done
+OUT="$(render -n octo --set ingress.className=traefik --set-string ingress.traefik.memRequestBodySize=64m)"
+check "traefik: memRequestBodySize 64m (the ceiling) renders 67108864" grep -qxF '    memRequestBodyBytes: 67108864' <<<"$(BS)"
+OUT="$(render -n octo --set ingress.className=traefik --set-string ingress.proxyBodySize=512k)"
+check "traefik: default 1m spool above a 512k limit renders the limit" test "$(grep -cxE '    (maxRequestBodyBytes|memRequestBodyBytes): 524288' <<<"$(BS)")" = 2
+OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/proxy-body-size=256k' --set-string ingress.traefik.memRequestBodySize=64m)"
+check "traefik: 64m spool above a 256k annotation limit renders the limit" test "$(grep -cxE '    (maxRequestBodyBytes|memRequestBodyBytes): 262144' <<<"$(BS)")" = 2
+renders_fail "traefik: an oversized spool fails even without a body limit" "must be at most 64m" render --set ingress.className=traefik --set-string ingress.proxyBodySize=0 --set-string ingress.traefik.memRequestBodySize=999999999g
+# Tyr abuse case "Concurrent large uploads exhaust the Traefik pod's ephemeral storage through the request spool file":
+# the chart's part is that no route spools more than maxRequestBodyBytes per request. Every router of the release
+# (Ingress and every CORS route, HTTPS and plain HTTP) carries the body-size Middleware, whose limit is finite and whose
+# memory part is bounded. Sizing the Traefik pod's ephemeral storage is the Traefik deployment's (Known limitations).
+OUT="$(render -n octo --set ingress.className=traefik --set 'ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}')"
+check "traefik spool bound: the Ingress router carries the body-size Middleware" grep -qF 'router.middlewares: octo-t-octo-mesh-body-size@kubernetescrd' <<<"$(ing)"
+check "traefik spool bound: every CORS route (HTTPS and HTTP) carries it" \
+  test "$(grep -c '^  - kind: Rule$' <<<"$(kd IngressRoute t-octo-mesh-cors; kd IngressRoute t-octo-mesh-cors-http)")" = "$(grep -cF -- '- name: t-octo-mesh-body-size' <<<"$(kd IngressRoute t-octo-mesh-cors; kd IngressRoute t-octo-mesh-cors-http)")"
+check "traefik spool bound: the limit is finite (110m) and the spool 1m" test "$(grep -cxE '    (maxRequestBodyBytes: 115343360|memRequestBodyBytes: 1048576)' <<<"$(BS)")" = 2
+# Tyr abuse case "ingress-nginx core (octo-mesh) render stays byte-identical to main, so no Traefik config leaks into
+# nginx clusters": the nginx Ingress equals tests/golden/ingress-nginx.yaml (rendered from main before this change,
+# CORS allowlist set), no Traefik object or field is rendered, and ingress.traefik changes nothing under nginx.
+NGOLD="$CHART/tests/golden/ingress-nginx.yaml"
+ngx_ing() { render -n octo --set 'ingress.cors.allowedOrigins={https://studio.example.test}' "$@" | awk 'BEGIN{RS="\n---\n"} /\nkind: Ingress\n/ {print}'; }
+check "nginx: Ingress byte-identical to the pre-Traefik golden" test "$(ngx_ing)" = "$(cat "$NGOLD")"
+check "nginx: Ingress byte-identical with memRequestBodySize set" test "$(ngx_ing --set-string ingress.traefik.memRequestBodySize=8m)" = "$(cat "$NGOLD")"
+NOUT="$(render -n octo)"
+check "nginx: ingress.traefik changes nothing in the whole render" test "$(render -n octo --set-string ingress.traefik.memRequestBodySize=64m)" = "$NOUT"
+check "nginx: ingress.traefik=null changes nothing in the whole render" test "$(render -n octo --set ingress.traefik=null)" = "$NOUT"
+check "nginx: no Traefik object or buffering field anywhere" bash -c '! grep -qE "traefik.io/v1alpha1|memRequestBodyBytes|disableResponseBuffer|maxRequestBodyBytes" <<<"$0"' "$NOUT"
 # Own router middlewares stay on the Ingress (after the body size) and are carried over to the CORS routes
 OUT="$(render -n octo --set ingress.className=traefik --set-string 'ingress.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares=octo-auth@kubernetescrd' \
   --set 'ingress.cors.allowedOrigins={https://studio.example.test,https://admin.example.test:8443}')"
@@ -1834,6 +1866,9 @@ account_names() { documents_of_kind ServiceAccount | grep -E '^  (name|namespace
 pod_account() { documents_of_kind Deployment | grep -E '^      serviceAccount(Name)?:' | tr '\n' ' ' | tr -s ' '; }
 pod_names_twice() { printf ' serviceAccountName: "%s" serviceAccount: "%s" ' "$1" "$1"; }
 granted_api_groups() { documents_of_kind "$1" | sed -n '/apiGroups:/,/resources:/p'; }
+# AB#10485: the operator's Middleware Role or RoleBinding documents, and the documents of a kind that are not one of them.
+mw_doc() { tr -d '\r' <<<"$OUT" | awk -v kind="$1" 'BEGIN{RS="\n---\n"} $0 ~ ("(^|\n)kind: " kind "(\n|$)") && /\n  name: [^\n]*-operator-middlewares\n/ {print}'; }
+non_mw_doc() { tr -d '\r' <<<"$OUT" | awk -v kind="$1" 'BEGIN{RS="\n---\n"} $0 ~ ("(^|\n)kind: " kind "(\n|$)") && !/\n  name: [^\n]*-operator-middlewares\n/ {print}'; }
 # The verbs of every rule that reaches the given resource, also through a wildcard resource; one line per rule.
 verbs_on() {
   documents_of_kind "$1" | tr -d "\"'" | awk -v resource="$2" '
@@ -1865,23 +1900,44 @@ for rbac_scope in cluster namespace; do
     test "$(verbs_on $role_kind jobs)" = "get list watch create update patch delete"
   check "operator PVCs ($rbac_scope): no right on namespaces" \
     test -z "$(verbs_on $role_kind namespaces)"
-  # AB#10485: under ingress-nginx the role has no traefik.io rule at all.
-  check "operator middlewares ($rbac_scope): nginx grants nothing on traefik.io" \
-    test "$(verbs_on $role_kind middlewares)|$(grep -c 'traefik.io' <<<"$(documents_of_kind $role_kind)" || true)" = "|0"
-  # AB#10485: under Traefik the operator writes a body-size Middleware per workload (server-side apply), in the same
-  # scope as its Ingresses; named verbs, Middlewares only, no other traefik.io kind.
+  # AB#10485: under ingress-nginx the operator gets nothing on traefik.io: no rule, no Middleware Role or binding.
+  check "operator middlewares ($rbac_scope): nginx renders no traefik.io right anywhere" \
+    test "$(verbs_on $role_kind middlewares)|$(grep -c 'traefik.io' <<<"$OUT" || true)|$(grep -c 'operator-middlewares' <<<"$OUT" || true)" = "|0|0"
+  # AB#10485 (Tyr, abuse case "Operator uses its cluster-wide middlewares right to patch or delete Middlewares it does
+  # not own"): the right is a Role plus RoleBinding in the workload namespaces only, never in the ClusterRole or the
+  # operator role, also with rbac.scope cluster; named verbs, Middlewares only.
   for tctl in '--set operator.ingress.controller=traefik' '--set operator.ingress.className=traefik'; do
     # shellcheck disable=SC2086
     OUT="$(op --namespace octo --set rbac.scope=$rbac_scope --set operator.deploymentSiteNamespace=octo $tctl)"
-    check "operator middlewares ($rbac_scope, $tctl): named verbs on traefik.io middlewares" \
-      test "$(verbs_on $role_kind middlewares)" = "get list watch create patch update delete"
-    check "operator middlewares ($rbac_scope, $tctl): the traefik.io rule names only middlewares" \
-      test "$(documents_of_kind $role_kind | tr -d "\"'" | awk '/^- apiGroups:/ {g=0} /^  - traefik.io$/ {g=1; next} g && /^  - / {print $2}' | tr '\n' ' ')" = "middlewares get list watch create patch update delete "
-    check "operator middlewares ($rbac_scope, $tctl): one traefik.io rule, no wildcard" \
-      test "$(grep -c '^  - traefik.io$' <<<"$(documents_of_kind $role_kind)")|$(verbs_on $role_kind ingressroutes)" = "1|"
-    check "operator middlewares ($rbac_scope, $tctl): still no right on roles and bindings" \
-      bash -c '[ -n "$0" ] && ! grep -qE "rbac\." <<<"$0"' "$(granted_api_groups $role_kind)"
+    check "operator middlewares ($rbac_scope, $tctl): the operator role itself has no traefik.io rule" \
+      bash -c '[ -n "$0" ] && ! grep -q "traefik.io" <<<"$0"' "$(non_mw_doc $role_kind)"
+    check "operator middlewares ($rbac_scope, $tctl): no ClusterRole or ClusterRoleBinding grants a Middleware right" \
+      test -z "$(documents_of_kind ClusterRole | grep -E 'traefik.io|middlewares')$(documents_of_kind ClusterRoleBinding | grep -F 'operator-middlewares')"
+    check "operator middlewares ($rbac_scope, $tctl): one Middleware Role, in the deployment site namespace octo" \
+      test "$(mw_doc Role | grep -E '^  (name|namespace):' | tr -d ' ' | tr '\n' ' ')" = "name:communication-operator-operator-middlewares namespace:octo "
+    check "operator middlewares ($rbac_scope, $tctl): named verbs on traefik.io middlewares only" \
+      test "$(mw_doc Role | tr -d "\"'" | sed -n '/^rules:/,$p' | tr '\n' ' ' | tr -s ' ')" = "rules: - apiGroups: - traefik.io resources: - middlewares verbs: - get - list - watch - create - patch - update - delete "
+    # Kassandra minor 2 / Tyr abuse case "A wildcard apiGroup ('*') in the Traefik operator role would pass the 'still
+    # no right on roles and bindings' check": every role of the Traefik render, the same check as under nginx.
+    check "operator middlewares ($rbac_scope, $tctl): no wildcard and no RBAC group in any role" \
+      bash -c '[ -n "$0" ] && ! grep -qE "rbac\.|[*]" <<<"$0"' "$(granted_api_groups Role; granted_api_groups ClusterRole)"
+    check "operator middlewares ($rbac_scope, $tctl): the binding names the Middleware Role and only the operator account" \
+      test "$(mw_doc RoleBinding | sed -n '/^roleRef:/,$p' | tr -d "\"'" | tr '\n' ' ' | tr -s ' ')" = "roleRef: apiGroup: rbac.authorization.k8s.io kind: Role name: communication-operator-operator-middlewares subjects: - kind: ServiceAccount name: communication-operator namespace: octo "
+    check "operator middlewares ($rbac_scope, $tctl): the binding lives in the Role's namespace" \
+      test "$(mw_doc RoleBinding | sed -n '/^metadata:/,/^roleRef:/p' | grep -E '^  namespace:')" = "  namespace: octo"
   done
+  OUT="$(op --namespace platform --set rbac.scope=$rbac_scope --set operator.ingress.controller=traefik --set operator.deploymentSiteNamespace=sites \
+    --set 'operator.ingress.middlewareNamespaces={pool-a,sites, pool-b}')"
+  check "operator middlewares ($rbac_scope): Roles only in the site namespace and the listed ones, duplicates once" \
+    test "$(mw_doc Role | grep -E '^  namespace:' | tr -d ' ' | tr '\n' ' ')" = "namespace:sites namespace:pool-a namespace:pool-b "
+  check "operator middlewares ($rbac_scope): a binding per Role, subject in the release namespace" \
+    test "$(mw_doc RoleBinding | sed -n '/^metadata:/,/^roleRef:/p' | grep -E '^  namespace:' | tr -d ' ' | tr '\n' ' ')|$(mw_doc RoleBinding | sed -n '/^subjects:/,$p' | grep -c '^  namespace: platform$' || true)" = "namespace:sites namespace:pool-a namespace:pool-b |3"
+  check "operator middlewares ($rbac_scope): no Middleware Role in the release namespace unless listed" \
+    test "$(mw_doc Role | grep -c '^  namespace: platform$' || true)" = 0
+  for bad in 'Octo' 'a_b' '-x' ''; do
+    renders_fail "operator middlewares ($rbac_scope): namespace '$bad' fails" "must be namespace names" op --set rbac.scope=$rbac_scope --set operator.ingress.controller=traefik --set-string "operator.ingress.middlewareNamespaces[0]=$bad"
+  done
+  renders_fail "operator middlewares ($rbac_scope): a non-list middlewareNamespaces fails" "must be a list of namespace names" op --set rbac.scope=$rbac_scope --set operator.ingress.controller=traefik --set-string operator.ingress.middlewareNamespaces=octo
 done
 OUT="$(op --namespace octo --set fullnameOverride=edge-operator)"
 check "operator account: fullnameOverride names account, pod and binding alike" \

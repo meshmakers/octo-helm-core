@@ -8,17 +8,21 @@
   file downloads, SSE and SignalR arrived only when complete. It now sets `disableResponseBuffer: true`, as the Pro
   charts do (octo-helm-pro#27), and bounds the memory of a buffered request body with `memRequestBodyBytes` from the
   new value **`ingress.traefik.memRequestBodySize`** (nginx size syntax, default `1m`; empty or removed also means
-  `1m`; `0`, a fraction, an unreadable size and a non-map `ingress.traefik` fail the render). The rest of a body up to
+  `1m`; `0`, more than `64m`, a fraction, an unreadable size and a non-map `ingress.traefik` fail the render; a value
+  above the body limit renders as the limit). The rest of a body up to
   `proxyBodySize` is spooled to a temporary file of the Traefik pod. With ingress-nginx the manifests are
   byte-identical to before. Render tests section 10d (Tyr follow-up F2).
   **Release order:** a helm-core train before prod-1 switches to Traefik.
-- **octo-mesh-communication-operator, Traefik only: RBAC for `traefik.io` `middlewares`.** The operator role
-  (`Role` with `rbac.scope: namespace`, else `ClusterRole`, like its Ingress rule) grants `get`, `list`, `watch`,
-  `create`, `patch`, `update` and `delete` on `middlewares` of `traefik.io`, so the operator can write a body-size
-  Middleware per workload by server-side apply (octo-communication-operator, AB#10485 F1); without it such a deploy
-  fails closed. Named verbs, Middlewares only. Rendered only when the controller is Traefik; under ingress-nginx the
-  role is byte-identical to before. **Merge order:** this chart before the operator release that writes Middlewares.
-  Render tests in the operator account section.
+- **octo-mesh-communication-operator, Traefik only: RBAC for `traefik.io` `middlewares`.** A `Role` plus
+  `RoleBinding` `<fullname>-operator-middlewares` (`templates/operator-middleware-role.yaml`) grants `get`, `list`,
+  `watch`, `create`, `patch`, `update` and `delete` on `middlewares` of `traefik.io` in `operator.deploymentSiteNamespace`
+  and in the namespaces of the new value **`operator.ingress.middlewareNamespaces`** (default `[]`), bound only to the
+  operator's ServiceAccount, never in the ClusterRole, also with `rbac.scope: cluster` (Tyr). The operator can then
+  write a body-size Middleware per workload by server-side apply (octo-communication-operator, AB#10485 F1); without it
+  such a deploy fails closed. Named verbs, Middlewares only; a namespace that is no DNS label, or a non-list value,
+  fails the render. Rendered only when the controller is Traefik; under ingress-nginx the operator chart is
+  byte-identical to before. **Merge order:** this chart before the operator release that writes Middlewares. Render
+  tests in the operator account section; the nginx Ingress is now also checked against `tests/golden/ingress-nginx.yaml`.
 
 ### Added (AB#11302)
 - **octo-mesh: value `services.assetRepository.blueprintSnapshots.enabled`** (YAML boolean, unset by default), rendered as
