@@ -13,7 +13,8 @@
     502/503, replacing the application's values. It never reflects the Origin and never sets
     Access-Control-Allow-Credentials. Traefik's CORS fields (accessControlAllowOriginList) are not used on purpose:
     with them Traefik answers every preflight itself, also for origins outside the list, instead of the application.
-  - Body size (AB#6174): a buffering middleware on the Ingress and on the CORS routes.
+  - Body size (AB#6174): a buffering middleware on the Ingress and on the CORS routes. It buffers the request only
+    (memory bounded by ingress.traefik.memRequestBodySize) and streams every response (AB#10485).
   Middlewares named in traefik.ingress.kubernetes.io/router.middlewares are kept on the Ingress and carried over to
   the CORS routes, so a request with an allowlisted Origin passes the same middlewares as one without.
 */}}
@@ -23,6 +24,8 @@
 {{- $svcPort := .Values.serviceDefaults.port }}
 {{- $origins := include "octo-mesh.ingress-cors-origins" . | fromJsonArray }}
 {{- $bodyBytes := include "octo-mesh.ingress-body-bytes" . | atoi }}
+{{- $memRequestBytes := include "octo-mesh.ingress-traefik-mem-request-bytes" . | atoi }}
+{{- if and $bodyBytes (gt $memRequestBytes $bodyBytes) }}{{ $memRequestBytes = $bodyBytes }}{{ end }}
 {{- $annotations := .Values.ingress.annotations | default dict }}
 {{- $classAnnotation := dict }}
 {{- with .Values.ingress.className }}
@@ -137,8 +140,13 @@ metadata:
   {{- end }}
 spec:
   # AB#6174: requests with a larger body get 413, as with nginx proxy-body-size.
+  # AB#10485: only the request is buffered, up to memRequestBodyBytes in memory and the rest in a temporary file
+  # (ingress.traefik.memRequestBodySize). Without disableResponseBuffer Traefik would hold every response back until
+  # its end: file downloads, SSE and SignalR streams arrived only when complete, where ingress-nginx streamed them.
   buffering:
     maxRequestBodyBytes: {{ $bodyBytes }}
+    memRequestBodyBytes: {{ $memRequestBytes }}
+    disableResponseBuffer: true
 {{- end }}
 {{- if $origins }}
 {{- range $index, $origin := $origins }}

@@ -1,0 +1,84 @@
+# Source: octo-mesh/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: t-octo-mesh
+  labels:
+    helm.sh/chart: octo-mesh-0.1.0
+    app.kubernetes.io/name: octo-mesh
+    app.kubernetes.io/instance: t-octo-mesh
+    app.kubernetes.io/version: "3.1.81.0"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    nginx.ingress.kubernetes.io/configuration-snippet: |2
+    
+      if ($http_origin = "https://studio.example.test") {
+        more_set_headers "Access-Control-Allow-Origin: https://studio.example.test" always;
+        more_set_headers "Vary: Origin" always;
+      }
+      # AB#5868: never serve /metrics through the ingress
+      if ($uri ~* "^/+metrics(/.*)?$") { return 404; }
+    nginx.ingress.kubernetes.io/proxy-body-size: 110m
+    nginx.ingress.kubernetes.io/proxy-buffer-size: 16k
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+      - "assets.example.test"
+      - "bots.example.test"
+      - "communication.example.test"
+      - "connect.example.test"
+      - "platform.example.test"
+    secretName: t-octo-mesh
+  rules:
+  - host: "assets.example.test"
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: t-asset-rep-services
+            port:
+              number: 80
+  - host: "bots.example.test"
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: t-bot-services
+            port:
+              number: 80
+  - host: "communication.example.test"
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: t-communication-controller-services
+            port:
+              number: 80
+  - host: "connect.example.test"
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: t-identity-services
+            port:
+              number: 80
+  - host: "platform.example.test"
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: t-platform-services
+            port:
+              number: 80
+

@@ -1,0 +1,71 @@
+{{- /*
+AB#10485: under Traefik the operator writes a body-size Middleware per workload (server-side apply: an HTTP PATCH, so
+`patch` is needed even to create it) and deletes it with the workload. The right to do so is a Role plus RoleBinding in
+each namespace the operator deploys workloads to, never part of the ClusterRole, also with rbac.scope cluster: the
+operator cannot write a Middleware in any other namespace (the Traefik namespace, other releases). The namespaces are
+operator.deploymentSiteNamespace (where the workloads of the deployment sites are placed) and
+operator.ingress.middlewareNamespaces (further workload namespaces, default none); each must be a namespace name (DNS
+label), duplicates render once. Named verbs, Middlewares only (no IngressRoute, no other traefik.io kind), bound only
+to the operator's ServiceAccount. Rendered only under Traefik, so under ingress-nginx nothing of it exists.
+*/}}
+{{- if eq (include "octoMeshCommunicationOperator.ingressController" .) "traefik" }}
+{{- $label := "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" }}
+{{- $ingressValues := .Values.operator.ingress | default dict }}
+{{- $extra := $ingressValues.middlewareNamespaces }}
+{{- if kindIs "invalid" $extra }}{{ $extra = list }}{{ end }}
+{{- if not (kindIs "slice" $extra) }}
+{{- fail (printf "operator.ingress.middlewareNamespaces must be a list of namespace names, not %s (AB#10485)" (kindOf $extra)) }}
+{{- end }}
+{{- $siteNamespace := .Values.operator.deploymentSiteNamespace | default "" | toString | trim }}
+{{- if not (regexMatch $label $siteNamespace) }}
+{{- fail "operator.deploymentSiteNamespace must be a namespace name (DNS label) under Traefik: the operator's Middleware Role is bound there (AB#10485)" }}
+{{- end }}
+{{- $namespaces := list }}
+{{- range (prepend $extra $siteNamespace) }}
+{{- $ns := . | default "" | toString | trim }}
+{{- if not (regexMatch $label $ns) }}
+{{- fail (printf "operator.ingress.middlewareNamespaces must be namespace names (DNS labels), not %q: the operator's Middleware Role is bound there (AB#10485)" $ns) }}
+{{- end }}
+{{- if not (has $ns $namespaces) }}{{ $namespaces = append $namespaces $ns }}{{ end }}
+{{- end }}
+{{- $name := printf "%s-operator-middlewares" (include "octoMeshCommunicationOperator.fullname" .) }}
+{{- range $ns := $namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "octoMeshCommunicationOperator.labels" $ | nindent 4 }}
+rules:
+- apiGroups:
+  - traefik.io
+  resources:
+  - middlewares
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - patch
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "octoMeshCommunicationOperator.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+- kind: ServiceAccount
+  name: {{ include "octoMeshCommunicationOperator.serviceAccountName" $ | quote }}
+  namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}

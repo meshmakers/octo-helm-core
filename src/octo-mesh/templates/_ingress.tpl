@@ -65,6 +65,45 @@ for ingress-nginx, so a cluster overlay written for nginx keeps its limit after 
 {{- if $size -}}{{- include "octo-mesh.ingress-size-bytes" $size -}}{{- else -}}0{{- end -}}
 {{- end -}}
 
+{{/*
+AB#10485: memRequestBodyBytes of the Traefik body-size Middleware, from ingress.traefik.memRequestBodySize (nginx size
+syntax, default 1m). Traefik keeps a request body up to this size in memory and spools the rest to a temporary file, so
+the memory an upload takes at the edge stays bounded whatever maxRequestBodyBytes allows. An absent, null or empty value
+means 1m, so the bound is never dropped by omission; 0, more than 64m, a fraction, a size nginx would not read and a
+non-map ingress.traefik fail the render. The template renders at most maxRequestBodyBytes (a spool larger than the
+limit means nothing).
+*/}}
+{{- define "octo-mesh.ingress-traefik-mem-request-bytes" -}}
+{{- $cfg := .Values.ingress.traefik -}}
+{{- if kindIs "invalid" $cfg }}{{ $cfg = dict }}{{ end -}}
+{{- if not (kindIs "map" $cfg) -}}
+{{- fail (printf "ingress.traefik must be a map, not %s (AB#10485)" (kindOf $cfg)) -}}
+{{- end -}}
+{{- $v := index $cfg "memRequestBodySize" -}}
+{{- if kindIs "invalid" $v }}{{ $v = "1m" }}{{ end -}}
+{{- if or (kindIs "float64" $v) (kindIs "int64" $v) (kindIs "int" $v) -}}
+{{- $i := int64 $v -}}
+{{- if ne (float64 $i) (float64 $v) -}}
+{{- fail (printf "ingress.traefik.memRequestBodySize %v must be a whole number of bytes or a size such as 1m (AB#10485)" $v) -}}
+{{- end -}}
+{{- $v = printf "%d" $i -}}
+{{- end -}}
+{{- $s := toString $v | trim -}}
+{{- if eq $s "" }}{{ $s = "1m" }}{{ end -}}
+{{- if not (regexMatch "^[0-9]{1,9}[kKmMgG]?$" $s) -}}
+{{- fail (printf "ingress.traefik.memRequestBodySize %q must be a number with an optional unit k, m or g (nginx size syntax, e.g. 1m) (AB#10485)" $s) -}}
+{{- end -}}
+{{- $n := include "octo-mesh.ingress-size-bytes" $s | atoi -}}
+{{- if le $n 0 -}}
+{{- fail (printf "ingress.traefik.memRequestBodySize %q must be more than 0 bytes (AB#10485)" $s) -}}
+{{- end -}}
+{{- /* Tyr AB#10485: a huge value would lift the memory bound in effect, so 64m is the ceiling. */ -}}
+{{- if gt $n 67108864 -}}
+{{- fail (printf "ingress.traefik.memRequestBodySize %q must be at most 64m: larger request bodies are spooled to disk, not held in memory (AB#10485)" $s) -}}
+{{- end -}}
+{{- $n -}}
+{{- end -}}
+
 {{- /*
   AB#10485: the Traefik router annotations of the Ingress (traefik.ingress.kubernetes.io/router.*), keyed by the
   lower-cased annotation key, as JSON. Traefik matches the part of the key after the annotation prefix
